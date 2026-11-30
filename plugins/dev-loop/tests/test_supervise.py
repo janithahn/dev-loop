@@ -30,7 +30,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A checkout on `main` with a bare origin (main pushed); cwd is the checkout, as a worker runs."""
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     origin = tmp_path / "origin.git"
-    sh("git", "init", "-q", "--bare", str(origin), cwd=tmp_path)
+    sh("git", "init", "-q", "-b", "main", "--bare", str(origin), cwd=tmp_path)
     root = tmp_path / "proj"
     root.mkdir()
     sh("git", "init", "-q", "-b", "main", ".", cwd=root)

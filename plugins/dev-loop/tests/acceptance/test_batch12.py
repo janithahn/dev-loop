@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from dev_loop.tasks import worker
-from harness import PLUGIN, Run, clean_run, f_chg, f_local
+from harness import PLUGIN, Run, clean_run, commit_on_main, f_chg, f_local
 from test_dev_loop_context_gate import at_context, denied, event, gate
 from test_dev_loop_fixtures import SECRET, SESSION, assistant, line, user
 from test_worker_runner import TAGS, _env, _read, home  # noqa: F401 - home is a fixture
@@ -324,8 +324,7 @@ def test_ft5_a_fast_track_round_can_meet_the_done_rule(user_run: Run) -> None:
     proj, work = f_chg(user_run)
     for where in (proj, work):
         assert user_run.dl(where, "config", "set", "review.fast_track", "true").returncode == 0
-    user_run.git(proj, "commit", "-qam", "fast track")
-    user_run.git(proj, "push", "-q", "origin", "main")
+    commit_on_main(user_run, proj, "fast track")
     records(user_run, work)
     done = user_run.dl(work, "record", "done")
     assert "a clean last review round" not in done.stdout, done.stdout

@@ -193,7 +193,7 @@ def plant_class(root: Path, class_: str, *names: str) -> None:
 @pytest.mark.skipif(not shutil.which("git"), reason="git is needed")
 def test_base(root: Path) -> None:
     """With a base, rule 1 fails only for a class this tree adds a lesson to."""
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     write(root / PITFALLS, DOC)
     plant_class(root, "new: X", "a", "b")
     git(root, "add", "-A")

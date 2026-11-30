@@ -358,6 +358,7 @@ def test_the_slow_path_takes_pyyaml_from_the_plugin_venv(tree: Tree) -> None:
     assert code == 0 and "PyYAML is missing" in err, err
     said = json.loads(out)["systemMessage"]
     assert said.startswith("dev-loop gate is not enforcing: ") and "PyYAML is missing" in said
+    assert "PyYAML is missing" in denied(json.loads(out))  # 0.4.24: a subagent's call is denied
 
 
 def agents_log(tree: Tree) -> Path:

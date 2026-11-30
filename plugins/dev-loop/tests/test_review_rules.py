@@ -205,7 +205,7 @@ def test_base(root: Path) -> None:
     changes = root / ".dev-loop/changes"
     write_text(changes / "a/learnings.md", lesson("2026-10-10 08:00", "9", f"{AREA}/x.py", "r1"))
     write(root)
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
     commit(root, "base")
     write_text(
         changes / "drift/learnings.md", lesson("2026-10-11 08:00", "3", f"{CASE}/A.tsx", "r2")
@@ -239,7 +239,7 @@ def test_base_family(root: Path) -> None:
     changes = root / ".dev-loop/changes"
     write_text(changes / "a/learnings.md", lesson("2026-10-10 08:00", "9", f"{AREA}/x.py", "r1"))
     write(root)
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
     commit(root, "base")
     base = "HEAD"
     (changes / "a/learnings.md").unlink()

@@ -11,7 +11,9 @@ The project is CLAUDE_PROJECT_DIR (else the working directory), read per call; t
 hook's own plugin, wherever installed: its `src` first, then PyYAML by dev_loop.hookenv.add_venv.
 A crash fails open and loud: exit 1, one stderr line, one line in gate-errors.jsonl.
 A gate that cannot judge at all (an import fails, the config loader exits for want of PyYAML)
-says so in a `systemMessage` and exits 0: the same open door, where the user sees it.
+says so in a `systemMessage` and exits 0. A subagent's call is denied besides (its coordinator can
+run the bootstrap); a main session's goes through: denying it every call would leave nobody a
+shell to fix the gate with.
 No prompt, tool or document text leaves the hook: only ids, counts and error classes.
 
 T-b0 (Claude Code 2.1.311, 2026-10-29): a subagent's event carries `agent_id` and `agent_type`;
@@ -362,7 +364,9 @@ def main() -> int:
     except BaseException as error:  # noqa: BLE001 - the hook's one boundary, SystemExit too
         if isinstance(error, (ImportError, SystemExit)):  # not one bad call: no call is judged
             said = f"dev-loop gate is not enforcing: {unable(error)}; run dl doctor"
-            print(json.dumps({"systemMessage": said}))  # noqa: T201 - said first: it needs nothing
+            sub = isinstance(event, dict) and event.get("agent_id")  # a main session goes through
+            deny = sub and f"dev-loop gate cannot judge this call: {unable(error)}; run dl doctor"
+            say(deny or None, warning=said)  # said first: it needs nothing
             code = 0  # exit 0, or the message is never read
         import contextlib  # noqa: PLC0415 - only a crash pays for these
 

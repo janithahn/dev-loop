@@ -65,7 +65,7 @@ class Harness:
 
     def hub(self) -> Path:
         """F-HUB: a bare hub, cloned to `proj`, one commit pushed."""
-        self.sh(["git", "init", "-q", "--bare", "hub.git"], self.run_dir)
+        self.sh(["git", "init", "-q", "-b", "main", "--bare", "hub.git"], self.run_dir)
         self.sh(["git", "clone", "-q", "hub.git", "proj"], self.run_dir)
         proj = self.run_dir / "proj"
         (proj / "README.md").write_text("demo\n")

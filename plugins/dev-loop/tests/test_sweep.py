@@ -68,7 +68,7 @@ def _repo(tmp_path: Path, *, dirty: bool, pushed: bool) -> Path:
     subprocess.run([*run, "commit", "-qm", "one"], check=True)
     if pushed:
         bare = tmp_path / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", "--bare", str(bare)], check=True)
         subprocess.run([*run, "remote", "add", "origin", str(bare)], check=True)
         subprocess.run([*run, "push", "-q", "origin", "work"], check=True)
     if dirty:

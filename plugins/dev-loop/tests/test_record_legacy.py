@@ -171,7 +171,7 @@ def test_lesson_count(root: Path) -> None:
 @pytest.mark.skipif(shutil.which("git") is None, reason="no git")
 def test_who(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`by` is git's user.name; with none the command refuses, never writing an unsigned mark."""
-    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(root), "config", "user.name", "A Marker"], check=True)
     assert REAL_WHO(root) == "A Marker"
     subprocess.run(["git", "-C", str(root), "config", "--unset", "user.name"], check=True)

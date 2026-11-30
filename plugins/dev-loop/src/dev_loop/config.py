@@ -117,7 +117,9 @@ def load(root: Path) -> Loaded:
     a newer one in one line. An older one is migrated in memory, with a `warning`.
     A bad defaults file raises.
     """
-    defaults = yaml.safe_load(DEFAULTS.read_text(encoding="utf-8"))
+    # the shipped file, read on every call: libyaml's loader where PyYAML has it (10x faster)
+    fast = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    defaults = yaml.load(DEFAULTS.read_text(encoding="utf-8"), Loader=fast)  # noqa: S506 - safe
     validate(defaults)
     path = root / PROJECT
     if not path.exists():
@@ -252,15 +254,15 @@ def migrated(path: Path) -> int:
 
 
 def set_key(root: Path, dotted: str, text: str) -> int:
-    """Write one key: `text` read as YAML (empty: the default), through the Settings writer.
+    """Write one key in place: `text` read as YAML (empty: the default), see config_set.py.
 
-    The writer validates the whole config; a refusal is one line on stderr, exit 1.
+    The whole config is validated; a refusal is one line on stderr, exit 1.
     """
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # run as a script, too
-    from dev_loop.config_write import write  # noqa: PLC0415 - it imports this module
+    from dev_loop.config_set import set_key as edit_in_place  # noqa: PLC0415 - imports this
 
     try:
-        write(root, {dotted: yaml.safe_load(text)})
+        edit_in_place(root, dotted, text)
     except (OSError, ValueError, RuntimeError, yaml.YAMLError) as error:
         say(f"dev-loop config: {error}")
         return 1

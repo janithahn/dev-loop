@@ -16,5 +16,11 @@ if [ -z "$py" ]; then
     "$candidate" -c 'import yaml' 2>/dev/null && { py="$candidate"; break; }
   done
 fi
-[ -n "$py" ] || { echo "dl: no Python with PyYAML; run $root/bin/dl-bootstrap" >&2; exit 2; }
+if [ -z "$py" ]; then
+  # the bootstrap's marker says why the venv is missing: the same reason dl doctor gives
+  why="$(head -n 1 "$data/venv.failed" 2>/dev/null)"
+  echo "dl: no Python with PyYAML${why:+ (the plugin environment failed to build: $why)};" \
+    "run $root/bin/dl-bootstrap" >&2
+  exit 2
+fi
 PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m dev_loop "$@"

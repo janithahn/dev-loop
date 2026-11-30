@@ -2,42 +2,61 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { OFF, TELEMETRY, isOn, patchEnv, readEnv } from './settings-env'
-import {
-  isComplete, parseRows, ranDlInit, redsSignature, shouldAutoOpen,
-} from './settings-setup'
+import { NOT_BUILT, dlLaunch, venvPython } from './settings-run'
+import type { Launch } from './settings-run'
+import { parseRows, ranDlInit, redsSignature, shouldAutoOpen } from './settings-setup'
 import type { SetupRow, View } from './settings-state'
+import {
+  ATTRS, BRIEFS, ENDPOINT, FAST, GH, PROJECT, PROVIDER, PULLS, SHOWN, VERIFY, drawPane, isChanged,
+} from './settings-view'
 
 const ID = 'dev-loop-settings'
 const TITLE = 'dev-loop'
-const ENDPOINT = 'OTEL_EXPORTER_OTLP_ENDPOINT'
-const ATTRS = 'OTEL_RESOURCE_ATTRIBUTES'
-// Editable leaves of dev-loop.yaml; the sections that are maps are shown, not edited.
-const ROWS = ['host.org', 'host.project', 'host.repo', 'branches.integration',
-  'branches.release', 'size.cap', 'size.advise', 'verify.runner', 'verify.affected']
-const SHOWN = ['workers', 'build']
-// v0.2: a toggle, a two-way choice and a read-only row, each written through `dl config set`.
-const FAST = 'review.fast_track'
-const BRIEFS = 'briefs.enforce'
-const PROVIDER = 'host.provider'
-const GH = 'gh login'
+const ROWS = [...PROJECT, ...PULLS, ...VERIFY]
 
 const EMPTY: View = {
   values: {}, drafts: {}, live: 'not run', note: '', telemetry: false, hasHeader: false,
-  setup: [], openedSig: '',
+  setup: [], openedSig: '', saved: '', refusals: {}, startError: '', platform: '', version: '',
 }
 // Change the tag when View's fields change: it declines what an earlier version stored.
 const view = atom({ plugin: 'dev-loop', key: 'settings' } as const, EMPTY, {
-  shape: 'view-2',
+  shape: 'view-3',
 })
 let timer: { cancel: () => void } | undefined
+// How dl is started here (settings-run.ts): read once per refresh from the engine's platform.
+// None: on win32 neither the plugin venv nor CLAUDE_CODE_GIT_BASH_PATH, and the banner says so.
+let launch: Launch | undefined = { argv: ['dl'], env: {} }
 
+async function findLaunch($: EngineInterface): Promise<string> {
+  const info = await $.session.info().catch(() => ({ platform: undefined }))
+  const platform = info.platform ?? ''
+  if (platform !== 'windows') {
+    launch = dlLaunch(platform, '')
+
+    return platform
+  }
+  const env: Record<string, string> = await $.process.hookEnv().catch(() => ({}))
+  const python = await venvPython($, env.CLAUDE_PLUGIN_DATA ?? '')
+  const bash = await $.env.get('CLAUDE_CODE_GIT_BASH_PATH').catch(() => undefined)
+  launch = dlLaunch(platform, env.CLAUDE_PLUGIN_ROOT ?? '', python, bash)
+
+  return platform
+}
+
+// A dl that cannot start is said once, in the banner, not as every row's value.
 const dl = ($: EngineInterface, ...argv: string[]) =>
-  $.process.run(['dl', ...argv]).catch(() => ({
-    exitCode: 1, stdout: '', stderr: 'dl could not start',
-  }))
+  (launch ? $.process.run([...launch.argv, ...argv], { env: launch.env })
+    : Promise.reject(new Error(NOT_BUILT))).catch(async (error: unknown) => {
+    const startError = String((error as Error)?.message ?? error) || 'no reason given'
+    await update($, view, v => ({ ...v, startError }))
+
+    return { exitCode: 1, stdout: '', stderr: '', started: false }
+  })
 
 // `dl doctor --json` only, so session.start can decide auto-open without the full refresh.
 async function loadSetup($: EngineInterface): Promise<SetupRow[]> {
+  const platform = await findLaunch($)
+  await update($, view, v => ({ ...v, platform, startError: '' }))
   const ran = await dl($, 'doctor', '--json')
   const setup = parseRows(ran.exitCode === 0 ? ran.stdout : '')
   await update($, view, v => ({ ...v, setup }))
@@ -50,7 +69,7 @@ async function refresh($: EngineInterface): Promise<void> {
   const values: Record<string, string> = {}
   for (const key of [...ROWS, ...SHOWN, FAST, BRIEFS, PROVIDER]) {
     const ran = await dl($, 'config', 'get', key)
-    values[key] = (ran.exitCode ? ran.stderr : ran.stdout).trim()
+    values[key] = 'started' in ran ? '' : (ran.exitCode ? ran.stderr : ran.stdout).trim()
   }
   // Exit code only: `gh auth status` may print the token, so its output is dropped unread.
   if (values[PROVIDER] === 'github') {
@@ -62,46 +81,54 @@ async function refresh($: EngineInterface): Promise<void> {
   values[ATTRS] = env[ATTRS] ?? ''
   const status = await dl($, 'status')
   const live = status.exitCode === 0 && status.stdout.trim() ? status.stdout.trim() : 'not run'
+  const version = /^dl (\S+)/.exec((await dl($, '--version')).stdout)?.[1] ?? ''
   // Presence only: the value is never kept, drawn or sent anywhere.
   const hasHeader = (await $.env.get('OTEL_EXPORTER_OTLP_HEADERS')) !== undefined
-  await update($, view, v => ({ ...v, values, live, hasHeader, telemetry: isOn(env) }))
+  await update($, view, v => ({ ...v, values, live, version, hasHeader, telemetry: isOn(env) }))
 }
 
 const say = ($: EngineInterface, note: string) => update($, view, v => ({ ...v, note }))
+const without = (map: Record<string, string>, id: string) =>
+  Object.fromEntries(Object.entries(map).filter(([key]) => key !== id))
+
+// Typing clears that row's refusal and any "Saved" mark.
+const edit = ($: EngineInterface, id: string, text: string) => update($, view, v => ({
+  ...v, drafts: { ...v.drafts, [id]: text }, refusals: without(v.refusals, id), saved: '',
+}))
 
 async function save($: EngineInterface, id: string): Promise<void> {
-  const { drafts } = await read($, view)
-  if (!(id in drafts)) return
+  const before = await read($, view)
+  if (!isChanged(before, id)) {
+    await update($, view, v => ({ ...v, drafts: without(v.drafts, id) }))
+
+    return
+  }
+  const draft = before.drafts[id] ?? ''
   const isEnv = id.startsWith('OTEL_')
-  if (isEnv) await patchEnv($, { [id]: drafts[id] || null })
+  if (isEnv) await patchEnv($, { [id]: draft || null })
   else {
-    const ran = await dl($, 'config', 'set', id, drafts[id] ?? '')
+    const ran = await dl($, 'config', 'set', id, draft)
+    if ('started' in ran) return // the banner says why
     if (ran.exitCode) {
-      await say($, ran.stderr.trim() || `${id}: refused`) // the refusal line, kept with the draft
+      // The refusal line, under its row, kept with the draft.
+      const line = ran.stderr.trim() || `${id}: refused`
+      await update($, view, v => ({ ...v, refusals: { ...v.refusals, [id]: line } }))
 
       return
     }
   }
   await update($, view, v => ({
-    ...v,
-    drafts: Object.fromEntries(Object.entries(v.drafts).filter(([key]) => key !== id)),
+    ...v, drafts: without(v.drafts, id), refusals: without(v.refusals, id), saved: id,
   }))
   await refresh($)
-  await say($, isEnv ? `${id} saved; applies next session` : `${id} saved`)
+  if (isEnv) await say($, `${id} saved; applies next session`)
 }
 
 // A pressed choice is a draft saved at once: a refusal shows as any refused value does.
 async function choose($: EngineInterface, id: string, value: string): Promise<void> {
-  await update($, view, v => ({ ...v, drafts: { ...v.drafts, [id]: value } }))
+  await edit($, id, value)
   await save($, id)
 }
-
-// Each `dl status` line that counts debt, as "<change> debt open: <n>".
-const debts = (live: string): string[] => live.split('\n').flatMap(line => {
-  const found = /^([^:]+):.*; debt open: (\d+)/.exec(line)
-
-  return found ? [`${found[1]} debt open: ${found[2]}`] : []
-})
 
 async function toggle($: EngineInterface): Promise<void> {
   const { telemetry } = await read($, view)
@@ -113,7 +140,9 @@ async function toggle($: EngineInterface): Promise<void> {
 async function openPane($: EngineInterface): Promise<void> {
   await refresh($)
   timer?.cancel()
-  timer = $.clock.every(30_000, () => void refresh($))
+  // Each tick re-reads, and ends a row's brief "Saved" mark.
+  timer = $.clock.every(30_000, () => void refresh($).then(() =>
+    update($, view, v => ({ ...v, saved: '' }))))
   await $.ui.open({ id: ID, title: TITLE })
 }
 
@@ -159,64 +188,13 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: ID }, async ($, e) => {
     const { Box, Text, Input, Button } = $.ui.resolve(e)
-    const v = await read($, view)
-    const isFast = v.values[FAST] === 'true'
-    const field = (id: string, label: string, placeholder?: string) => (
-      <Box>
-        <Input
-          key={`f-${id}`}
-          label={label}
-          placeholder={placeholder}
-          value={v.drafts[id] ?? v.values[id] ?? ''}
-          onInput={text => void update($, view, s => ({ ...s, drafts: { ...s.drafts, [id]: text } }))}
-          onSubmit={() => void save($, id)}
-        />
-        <Button key={`s-${id}`} onPress={() => void save($, id)}>Save</Button>
-      </Box>
-    )
-    // Reds carry their fix; optional rows are greyed; ok rows are not listed one by one.
-    const setupLine = (row: SetupRow) => row.status === 'optional'
-      ? <Text key={`su-${row.name}`} dimColor>{`${row.name}: ${row.detail}`}</Text>
-      : <Text key={`su-${row.name}`}>{`${row.name}: ${row.detail} — fix: ${row.fix}`}</Text>
 
-    return (
-      <Box flexDirection="column">
-        <Text bold>Setup</Text>
-        {isComplete(v.setup)
-          ? <Text key="setup-done">Setup complete</Text>
-          : v.setup.filter(row => row.status !== 'ok').map(setupLine)}
-        <Button key="recheck" onPress={() => void refresh($)}>Re-check</Button>
-        <Text bold>Project</Text>
-        {ROWS.map(id => field(id, id))}
-        {SHOWN.map(id => <Text>{`${id}: ${v.values[id] ?? ''}`}</Text>)}
-        <Button key="fast-track" onPress={() => void choose($, FAST, String(!isFast))}>
-          {`Fast track: ${isFast ? 'on' : 'off'}`}
-        </Button>
-        <Text dimColor>one review round; serious findings fixed, the rest recorded as debt</Text>
-        <Box>
-          <Text>{`${BRIEFS}: ${v.values[BRIEFS] ?? ''}`}</Text>
-          {['warn', 'block'].map(mode => (
-            <Button key={`briefs-${mode}`} onPress={() => void choose($, BRIEFS, mode)}>
-              {mode}
-            </Button>
-          ))}
-        </Box>
-        <Text>{`${PROVIDER}: ${v.values[PROVIDER] ?? ''} (read-only)`}</Text>
-        {GH in v.values && <Text>{`${GH}: ${v.values[GH]}`}</Text>}
-        <Text bold>Telemetry (off by default)</Text>
-        <Button key="telemetry" onPress={() => void toggle($)}>
-          {`Send telemetry: ${v.telemetry ? 'on' : 'off'}`}
-        </Button>
-        {field(ENDPOINT, 'OTLP endpoint')}
-        {field(ATTRS, 'Resource attributes', 'host.name=<machine>,dev_loop.repo=<repo>')}
-        <Text>Set OTEL_EXPORTER_OTLP_HEADERS in your user settings env (it holds your token)</Text>
-        <Text>{`Header present: ${v.hasHeader ? 'yes' : 'no'}`}</Text>
-        <Text dimColor>Changes apply to the next Claude Code session.</Text>
-        {v.note !== '' && <Text>{v.note}</Text>}
-        <Text bold>Live</Text>
-        {v.live.split('\n').map(line => <Text>{line}</Text>)}
-        {debts(v.live).map(line => <Text>{line}</Text>)}
-      </Box>
-    )
+    return drawPane({ Box, Text, Input, Button }, await read($, view), {
+      edit: (id, text) => void edit($, id, text),
+      save: id => void save($, id),
+      choose: (id, value) => void choose($, id, value),
+      toggle: () => void toggle($),
+      recheck: () => void refresh($),
+    })
   })
 }

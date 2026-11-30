@@ -19,6 +19,15 @@ export type View = {
   hasHeader: boolean
   setup: SetupRow[]
   openedSig: string
+  // The row last saved (drawn as "Saved" until the next edit or tick); '' for none.
+  saved: string
+  // A refused row's refusal line, by row id, drawn in red under that row.
+  refusals: Record<string, string>
+  // Why dl could not start, drawn once as the banner; '' when it started.
+  startError: string
+  // The engine's platform name, for the banner's fix; and `dl --version`'s version.
+  platform: string
+  version: string
 }
 
 declare module 'claude-code' {

@@ -241,7 +241,7 @@ def test_root_comes_from_the_environment(tmp_path: Path, monkeypatch: pytest.Mon
 def test_root_comes_from_git_without_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
     (tmp_path / "sub").mkdir()
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.chdir(tmp_path / "sub")
@@ -256,7 +256,7 @@ def test_root_is_never_taken_from_the_file(tmp_path: Path) -> None:
         shutil.copy(SCRIPT.parent / name, plugin / name)
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    subprocess.run(["git", "init", "-q", str(project_dir)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(project_dir)], check=True)
     (project_dir / "dev-loop.yaml").write_text("size: {cap: 300}\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
     command = [sys.executable, str(plugin / "config.py"), "get", "size.cap"]

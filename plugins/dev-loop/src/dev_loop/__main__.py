@@ -1,4 +1,8 @@
-"""The `dl` command: one table from subcommand name to the module that runs it."""
+"""The `dl` command: one table from subcommand name to the module that runs it.
+
+Start-up is a fixed cost of every call (each hook's `dl config get`, the self-test's 5 s budget):
+only the named module is imported, and the config loader only for a command that checks the file.
+"""
 
 from __future__ import annotations
 
@@ -8,8 +12,6 @@ import os
 import re
 import sys
 from pathlib import Path
-
-from .config import project_root, required
 
 TABLE = {
     "record": "records.record", "records": "records.review_records", "lesson": "records.lesson",
@@ -101,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"dl {args[0]}: unknown option {flag}\nusage: {usage}", file=sys.stderr)
         return 2
     if args[0] not in TOLERANT:
+        from .config import project_root, required  # noqa: PLC0415 - only where it checks
+
         try:
             required(project_root())  # a file that exists and fails: one line, exit 1
         except ValueError:

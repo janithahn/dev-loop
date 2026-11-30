@@ -91,7 +91,7 @@ def test_recall_history(root: Path) -> None:
     no_git = recall(root, "me", ["scripts/new.py"], ref="no-such-ref")
     # v0.4.19: n cannot be placed without git and shares no word: not near
     assert no_git[1].startswith("note: ") and no_git[2:] == [NONE_NEAR], no_git
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "Merged PR 12: history")
     out = recall(root, "me", ["scripts/new.py"])

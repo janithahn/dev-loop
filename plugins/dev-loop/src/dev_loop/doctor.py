@@ -54,6 +54,7 @@ _FIX = {
     "host reachable": "check host.org, host.project and the credential",
     "disk": "run dl clean",
     "Python": "install Python 3.12 or newer",
+    "plugin environment": "run bin/dl-bootstrap; its venv.log says what failed",
     "PyYAML": "pip install pyyaml",
     "githooks": GITHOOKS_FIX,
     "verify steps": STEPS_FIX,
@@ -144,12 +145,20 @@ GUARDS = {"context gate": "context-gate.py", "done guard": "done-guard.sh",
 
 
 def _tools_row() -> Row:
-    """The review, runner and hooks need jq, flock and claude; only some setups use each."""
+    """The review, runner and hooks need jq, flock and claude; only some setups use each.
+
+    Git Bash on Windows has no flock: there it is a note, since `dl land` locks in Python
+    (msvcrt) and the machine worker that needs the binary runs on Linux servers.
+    """
     need = {"jq": "hooks and review", "flock": "the runner's lock", "claude": "agents and review"}
-    missing = [f"{tool} ({why})" for tool, why in need.items() if not shutil.which(tool)]
-    if missing:
-        return ("tools", False, "missing: " + ", ".join(missing))
-    return ("tools", True, "jq, flock, claude found")
+    absent = [tool for tool in need if not shutil.which(tool)]
+    note = ""
+    if sys.platform == "win32" and "flock" in absent:
+        absent.remove("flock")
+        note = "; flock absent: dl land locks in Python (msvcrt), dl worker needs Linux"
+    if absent:
+        return ("tools", False, "missing: " + ", ".join(f"{t} ({need[t]})" for t in absent))
+    return ("tools", True, ", ".join(t for t in need if t not in absent) + " found" + note)
 
 
 def duplicate_hooks(root: Path) -> list[tuple[str, str]]:

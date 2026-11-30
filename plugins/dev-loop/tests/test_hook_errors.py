@@ -68,7 +68,9 @@ def tool_hooks() -> list[tuple[str, list[str]]]:
     events = json.loads((PLUGIN / "hooks" / "hooks.json").read_text("utf-8"))["hooks"]
     commands = [hook["command"] for event in ("PreToolUse", "PostToolUse")
                 for group in events[event] for hook in group["hooks"]]
-    found = (re.search(r'python3((?: -\w+)*) "[^"]*/hooks/([\w-]+)\.py"', c) for c in commands)
+    # 0.4.24: through bin/dl-python (the plugin venv's interpreter), no longer a bare python3
+    found = (re.search(r'(?:python3|/bin/dl-python")((?: -\w+)*) "[^"]*/hooks/([\w-]+)\.py"', c)
+             for c in commands)
     return sorted({(run[2], tuple(run[1].split())) for run in found if run})  # type: ignore[misc]
 
 
@@ -93,15 +95,16 @@ def test_every_tool_hook_routes_its_own_crash_through_the_shared_logger(
 
 def test_a_system_exit_is_logged_with_its_reason(tmp_path: Path) -> None:
     """An empty plugin venv and no site-packages (`-S`): the config loader exits for want of
-    PyYAML. The hook lets the call through, says why in its one line and logs SystemExit."""
+    PyYAML. 0.4.24: the brief contract refuses the call (exit 2), says why and the fix in its one
+    line and logs SystemExit (test_guard_dependencies.py has each law guard's case)."""
     (tmp_path / "data" / "venv").mkdir(parents=True)
     (tmp_path / "dev-loop.yaml").write_text("version: 1\n", "utf-8")
     event = {"tool_name": "Agent", "tool_input": {"prompt": SECRET, "subagent_type": "x"}}
     done = run(tmp_path, "brief-contract", ["-S"], json.dumps(event),
                {"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")})
-    assert (done.returncode, done.stdout) == (1, ""), done
-    said = ("brief-contract: SystemExit, call allowed "
-            "(dev-loop config: PyYAML is missing: pip install pyyaml)")
+    assert (done.returncode, done.stdout) == (2, ""), done
+    said = ("brief-contract: cannot run its check (PyYAML is missing); call refused; "
+            "run dl doctor (or bin/dl-bootstrap)")
     assert done.stderr.splitlines() == [said]
     (row,) = logged(tmp_path)
     assert (row["hook"], row["error"], row["frame"]) == (

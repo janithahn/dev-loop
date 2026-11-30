@@ -49,7 +49,8 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     git = ["git", "-c", "user.name=t", "-c", "user.email=noreply@example.com", "-C", str(tmp_path)]
-    subprocess.run([*git, "init", "-q"], check=True)  # the done rule asks git about a verify head
+    # the done rule asks git about a verify head
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
     return tmp_path
 

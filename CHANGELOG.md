@@ -4,6 +4,16 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.24]
+
+Works on a fresh Windows install, a settings pane you can use, and a quick start.
+
+- Windows: `dl` runs from PowerShell and cmd (`bin/dl.cmd`). Every Python hook runs through the plugin's own environment (`bin/dl-python`); the bootstrap waits up to 600 s for the environment and records a failure that `dl doctor` shows. A guard that cannot check now refuses instead of letting the call through (branch guard, brief contract, rules guard for a guarded file, context gate for a subagent).
+- `dl config set` edits the one line it changes, keeps comments and leaves no `.bak`; `dl propose` works offline from the local integration branch.
+- Settings pane: redesigned into cards with status chips, one error banner, Save enabled only on a change, and hover help on every row (what it is, what to do, what changing it does). It starts `dl` correctly on Windows.
+- README: a quick start from install to a first landed change, for Azure DevOps and GitHub, with a Windows note.
+- CI: the suite gives the same result on a CI runner and a dev machine (tests name their branch, stub the `claude` CLI where they need a green doctor).
+
 ## [0.4.23]
 
 Ready for a public repository.

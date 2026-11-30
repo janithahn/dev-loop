@@ -1,77 +1,7 @@
 import { expect, test } from 'claude-code/testing'
-
-const PANE = {
-  plugin: 'dev-loop',
-  component: 'Pane',
-  requestId: 'dev-loop-settings',
-  surface: 'terminal',
-  props: {
-    title: 'dev-loop',
-    isFocused: false,
-    bodyColumns: 100,
-    placement: 'dock',
-    scroll: { offset: 0, bodyRows: 40 },
-    view: {},
-  },
-} as const
-
-const SECRET = 'Authorization=Bearer-secret-value'
-const TELEMETRY_KEYS = [
-  'CLAUDE_CODE_ENABLE_TELEMETRY',
-  'DEV_LOOP_TELEMETRY',
-  'OTEL_METRICS_EXPORTER',
-  'OTEL_LOGS_EXPORTER',
-  'OTEL_EXPORTER_OTLP_PROTOCOL',
-]
-
-type Ran = { exitCode: number, stdout: string, stderr: string }
-// What a test adds: every argv run is kept, an answer may replace the default one, and opens are
-// counted so a test can prove the pane did (or did not) auto-open.
-interface Extra {
-  calls?: string[][]
-  answer?: (argv: string[]) => Ran | undefined
-  opens?: unknown[]
-}
-
-// The engine beneath: dl answers a value per key, the settings file is one string.
-function seed(on: any, file: { text: string }, writes: string[], extra: Extra = {}) {
-  on('process.run', (_: unknown, e: { argv: string[] }) => ({
-    value: (extra.calls?.push(e.argv), extra.answer?.(e.argv)) ?? (e.argv[1] === 'status'
-      ? { exitCode: 0, stdout: 'chg: tasks 1/2; verify: not run', stderr: '' }
-      : e.argv[2] === 'set'
-        ? { exitCode: 1, stderr: 'dev-loop config: size.cap: a whole number in 50..1000', stdout: '' }
-        : { exitCode: 0, stdout: `value-of-${e.argv[3]}`, stderr: '' }),
-  }))
-  on('fs.read', () => ({ value: file.text }))
-  on('fs.write', (_: unknown, e: { text: string }) => {
-    file.text = e.text
-    writes.push(e.text)
-
-    return { value: undefined }
-  })
-  on('env.get', () => ({ value: SECRET }))
-  on('clock.every', () => ({ value: { cancel() {} } }))
-  on('command.register', () => ({ value: { command: 'dev-loop-settings' } }))
-  on('ui.open', (_: unknown, e: unknown) => (extra.opens?.push(e), { value: { isPlaced: true } }))
-  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
-  on('tool.call', (_: unknown, e: { command?: string }) => ({ result: { stdout: e.command ?? '' } }))
-}
-
-// Rows a controlled `dl doctor --json` returns; a mutable holder lets Re-check change them.
-const ROW = (name: string, status: string, fix = ''): object =>
-  ({ name, status, detail: `${name}-detail`, fix })
-const doctorAnswer = (held: { rows: object[] }) => (argv: string[]): Ran | undefined =>
-  argv[1] === 'doctor' && argv[2] === '--json'
-    ? { exitCode: 0, stdout: JSON.stringify(held.rows), stderr: '' }
-    : undefined
-const START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
-
-async function open($: any) {
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'dev-loop-settings' })
-
-  return $.ui.mount(PANE)
-}
+import {
+  PANE, SECRET, TELEMETRY_KEYS, ROW, START, doctorAnswer, open, seed, v02,
+} from './settings-seed'
 
 test('the pane shows project values and the live status, not run included', async ($, on) => {
   seed(on, { text: '' }, [])
@@ -125,22 +55,6 @@ test('a refused value shows the refusal line and keeps the draft', async ($, on)
   await ui.unmount()
 })
 
-const ok = (stdout: string): Ran => ({ exitCode: 0, stdout, stderr: '' })
-// The v0.2 keys as dl answers them; `set` succeeds so the saved value is the one read back.
-function v02(argv: string[], config: Record<string, string>): Ran | undefined {
-  if (argv[0] === 'gh') return { exitCode: 0, stdout: `Token: ${SECRET}`, stderr: SECRET }
-  if (argv[1] === 'status') {
-    return ok('alpha: tasks 1/2; verify: not run; debt open: 3\nbeta: tasks 2/2; debt open: 0')
-  }
-  if (argv[2] === 'set') {
-    config[argv[3] ?? ''] = argv[4] ?? ''
-
-    return ok('')
-  }
-  if (argv[2] === 'get' && (argv[3] ?? '') in config) return ok(config[argv[3] ?? ''] ?? '')
-
-  return undefined
-}
 
 test('the fast-track toggle writes review.fast_track through dl config set', async ($, on) => {
   const calls: string[][] = []

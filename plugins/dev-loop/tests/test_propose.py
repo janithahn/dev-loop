@@ -103,6 +103,10 @@ def test_fetches_the_integration_branch_first(repo: Path, capsys: pytest.Capture
 
 
 def test_failed_fetch_exits_1_with_one_line(repo: Path, capsys: pytest.CaptureFixture) -> None:
+    # 0.4.24: a failed fetch branches from the local integration branch (test_propose_offline.py);
+    # with none to fall back on, it still stops here
+    git(repo, "checkout", "-q", "--detach")
+    git(repo, "branch", "-D", "main")
     git(repo, "remote", "set-url", "origin", str(repo.parent / "missing.git"))
     assert propose.main(["offline"]) == 1
     err = capsys.readouterr().err

@@ -13,6 +13,7 @@ pyproject.toml                    package `dev-loop`, import package `dev_loop`,
 plugins/dev-loop/
   .claude-plugin/plugin.json      the plugin manifest
   bin/dl, bin/dl-bootstrap        the launcher and the venv bootstrap
+  bin/dl-python                   the Python every hook runs on: the venv's, once ready
   skills/<name>/SKILL.md          /dev-loop:<name>
   agents/<name>.md                agent types dev-loop:<name>
   hooks/                          hooks.json, the hook scripts, githooks/, the settings pane
@@ -55,11 +56,13 @@ Only `records/record.py` writes a change's records.
 
 ## Hook map (`hooks/hooks.json`)
 
-Every command reaches its file through `${CLAUDE_PLUGIN_ROOT}`.
+Every command reaches its file through `${CLAUDE_PLUGIN_ROOT}`. Every Python hook runs through
+`dl-python`: the venv's own interpreter (`venv/bin/python`, on Windows `venv/Scripts/python.exe`)
+once the bootstrap finished it, never a bare `python3`; before that, one stderr line and python3.
 
 | Event | Matcher | Hook | What it does |
 |---|---|---|---|
-| `SessionStart` | | `dl-bootstrap` | builds the venv under `${CLAUDE_PLUGIN_DATA}`; idempotent |
+| `SessionStart` | | `dl-bootstrap` | builds the venv under `${CLAUDE_PLUGIN_DATA}` (`python -m venv` capped at 600 s, not 60; a 1200 s hook timeout); idempotent; a failed build leaves `venv.failed`, which `dl doctor` and the self-test name |
 | `SessionStart` | | `self-test.py` | in the bootstrap's command, after it (never beside a venv half built): runs the gate and the guards (the rules guard too) once on harmless events; names a broken one and `dl doctor` |
 | `SessionStart` | | `session-guard.sh` | warns on a protected branch; prints the session checklist |
 | `UserPromptSubmit` | | `approval.py` | on a user message `Approved: <slug>`, writes the change's approval record (the only writer) |

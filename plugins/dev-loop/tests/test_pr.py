@@ -164,7 +164,7 @@ def test_a_pushed_branch_runs_no_push_under_a_failing_hook(tmp_path: Path) -> No
         subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=n", *args],
                        cwd=cwd, check=True, capture_output=True)
 
-    git("init", "-q", "--bare", "r.git", cwd=tmp_path)
+    git("init", "-q", "-b", "main", "--bare", "r.git", cwd=tmp_path)
     git("clone", "-q", "r.git", "w", cwd=tmp_path)
     (tmp_path / "w" / "f").write_text("1")
     git("add", "f")
@@ -184,7 +184,7 @@ def test_a_pushed_branch_runs_no_push_under_a_failing_client_hook(tmp_path: Path
         subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=n", *args],
                        cwd=cwd, check=True, capture_output=True)
 
-    git("init", "-q", "--bare", "r.git", cwd=tmp_path)
+    git("init", "-q", "-b", "main", "--bare", "r.git", cwd=tmp_path)
     git("clone", "-q", "r.git", "w", cwd=tmp_path)
     (tmp_path / "w" / "f").write_text("1")
     git("add", "f")
@@ -206,7 +206,7 @@ def test_a_failed_push_shows_the_hooks_last_lines(
         subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=n", *args],
                        cwd=cwd, check=True, capture_output=True)
 
-    git("init", "-q", "--bare", "r.git", cwd=tmp_path)
+    git("init", "-q", "-b", "main", "--bare", "r.git", cwd=tmp_path)
     git("clone", "-q", "r.git", "w", cwd=tmp_path)
     (tmp_path / "w" / "f").write_text("1")
     git("add", "f")
@@ -233,7 +233,7 @@ def test_the_push_names_its_target_to_the_hook(tmp_path: Path) -> None:
         subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=n", *args],
                        cwd=cwd, check=True, capture_output=True)
 
-    git("init", "-q", "--bare", "r.git", cwd=tmp_path)
+    git("init", "-q", "-b", "main", "--bare", "r.git", cwd=tmp_path)
     git("clone", "-q", "r.git", "w", cwd=tmp_path)
     (tmp_path / "w" / "f").write_text("1")
     git("add", "f")
@@ -261,7 +261,7 @@ def test_the_hook_gets_the_users_pythonpath_not_the_plugins(
         subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=n", *args],
                        cwd=cwd, check=True, capture_output=True)
 
-    git("init", "-q", "--bare", "r.git", cwd=tmp_path)
+    git("init", "-q", "-b", "main", "--bare", "r.git", cwd=tmp_path)
     git("clone", "-q", "r.git", "w", cwd=tmp_path)
     (tmp_path / "w" / "f").write_text("1")
     git("add", "f")
@@ -458,7 +458,7 @@ def test_a_task_done_by_a_merge_survives_the_raise(tmp_path: Path) -> None:
                               cwd=cwd, check=True, capture_output=True, text=True)
         return done.stdout.strip()
 
-    git("init", "-q", "--bare", "r.git", cwd=tmp_path)
+    git("init", "-q", "-b", "main", "--bare", "r.git", cwd=tmp_path)
     git("clone", "-q", "r.git", "w", cwd=tmp_path)
     (tmp_path / "w" / "f").write_text("1")
     git("add", "f")

@@ -71,8 +71,12 @@ def dl(cwd: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProces
 
 @pytest.fixture
 def env(tmp_path: Path, host: str) -> dict[str, str]:
-    """No real credential helper or user config; the token in the configured variable."""
+    """No real credential helper or user config; the token in the configured variable; a stub
+    `claude` first on PATH (doctor's tools row asks for the CLI; CI runners have none)."""
     (tmp_path / "gitconfig").write_text("", encoding="utf-8")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (tmp_path / "bin" / "claude").chmod(0o755)
     drop = ("CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "GIT_DIR")
     base = {k: v for k, v in os.environ.items() if k not in drop and not k.startswith("GIT_CONFIG")}
     return base | {
@@ -81,6 +85,7 @@ def env(tmp_path: Path, host: str) -> dict[str, str]:
         "GIT_AUTHOR_EMAIL": "noreply@example.com", "GIT_COMMITTER_EMAIL": "noreply@example.com",
         "DL_PYTHON": sys.executable, "DEV_LOOP_HOST_URL": host,
         "DEV_LOOP_HOST_TOKEN": "e2e-token",
+        "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
     }
 
 

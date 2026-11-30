@@ -18,7 +18,74 @@ verify**, done by Claude Code agents and kept honest by records, lessons, a size
 
 Agents recommend; a person approves and merges. The loop never approves or merges a PR.
 
-## Install (Azure DevOps)
+## Quick start
+
+From install to a first merged change, on Azure DevOps or GitHub. Each step says what you see.
+
+**1. Install.** Needs Claude Code 2.1.325 or later, `git`, Python 3.12 or later, and `jq`. On
+GitHub also the `gh` CLI. In a Claude Code session in the project's repository:
+
+```
+/plugin marketplace add janithahn/dev-loop
+/plugin install dev-loop@dev-loop
+```
+
+You see the plugin listed as installed. The first session start after it builds the plugin's own
+Python environment (a few seconds, once).
+
+**2. Set the project up.** Run `/dev-loop:init`. You see one `wrote <file>` line per file it
+created: `dev-loop.yaml`, `.claude/settings.json`, `.githooks/`, `.dev-loop/RULES.md`, `AGENTS.md`,
+`CLAUDE.md`, `DECISIONS.md`, `REVIEW-PITFALLS.md`. Running it again changes nothing.
+
+**3. Fill in `AGENTS.md`.** A new `AGENTS.md` comes from a template with neutral placeholder text:
+the one-line purpose, the design paths, the three **project law** rules and the stack. **You must
+replace them** with your project's own: the planner, builders and reviewer read this file first,
+and placeholder rules guard nothing. An existing `AGENTS.md` is kept and only gains
+the line that loads `.dev-loop/RULES.md`.
+
+**4. Point it at your host.** `dl init` reads the host from the `origin` remote; check
+`dev-loop.yaml` and set what it could not read:
+
+- **Azure DevOps:** `host.org`, `host.project` and `host.repo`
+  (`dl config set host.org <org>`, and so on). The credential is whatever
+  `git credential fill` returns for `https://dev.azure.com/<org>`, else the variable
+  `host.token_env` names.
+- **GitHub:** `host.provider: github`, `host.org` (the owner) and `host.repo`, then log in once
+  with `gh auth login`. The loop talks to GitHub only through `gh`.
+
+**5. Run `dl doctor` until it is green.** It prints one row per need (`ok` or `RED`, each red row
+with its fix) and exits 1 while any row is red. Fix the red rows and run it again.
+
+**6. Open the settings pane.** `/dev-loop-settings` shows the main keys of `dev-loop.yaml` and a
+Setup section listing anything still missing with its fix. Set your verify steps, the commands
+that build and test the project: `dl config set verify.steps "{unit: '<your test command>'}"`.
+
+**7. Commit the setup on a branch.** The git hooks refuse commits on the integration branch, so
+commit the new files on a branch (`git switch -c dev-loop-setup`), push it and merge it the way
+your team merges.
+
+**8. One change, end to end.** In a session:
+
+| Step | You type | You see |
+|---|---|---|
+| propose | `/dev-loop:propose <what you want>` | a change folder, a worktree on its own branch, and `proposal.md` to read |
+| approve | `Approved: <slug>` | the approval recorded on the change; the agent cannot approve its own proposal |
+| plan | `/dev-loop:plan <slug>` | `spec.md`, `design.md` and `tasks.md` of atomic tasks |
+| build | `/dev-loop:build <slug>` | builder agents working the tasks in waves, test first, one commit per task |
+| verify | `/dev-loop:verify <slug>` | pass, fail or not run for each acceptance criterion and verify step |
+| pr | `/dev-loop:pr <slug>` | the branch rebased, held to the size cap, pushed, and the pull request's link |
+| review | `/dev-loop:review` | review rounds on the PR until one files no blocker and no major; minors go to `follow-ups.md` |
+| done | `/dev-loop:done <slug>` | the done rule checked, with anything still missing named |
+| land | `/dev-loop:land <pr>` | Azure DevOps: the PR gated, approved and merged. GitHub: "not run", so merge the PR yourself (`gh pr merge` or the web page) |
+
+`/dev-loop:status` shows where each change stands at any point, and `/dev-loop:archive <slug>`
+moves a merged change to the archive.
+
+**Windows.** Claude Code runs the plugin's hooks through its own shell. To run `dl` yourself from
+PowerShell or `cmd`, use `dl.cmd` in the plugin's `bin` folder; it takes the same arguments.
+From PowerShell or `cmd`, quote the strings inside a value with single quotes, as above.
+
+## Install
 
 Needs Claude Code 2.1.325 or later, `git` and Python 3.12 or later. In the project's repository:
 
@@ -37,10 +104,12 @@ project law lives there, and it gains one plain line pointing at `.dev-loop/RULE
 `CLAUDE.md` gains the line `@.dev-loop/RULES.md`; when missing it is created as `@AGENTS.md`
 plus that line, and a missing `AGENTS.md` is created from the template with the project-law
 placeholders. An existing file only gains the line it lacks and keeps every other byte. Running
-it again changes nothing. Then set `host.org`, `host.project` and `host.repo`, and run `dl doctor`:
-it prints one table of what the loop needs and exits 1 while any row is red.
+it again changes nothing. Then set the host keys `dl init` could not read from `origin`
+(Azure DevOps: `host.org`, `host.project`, `host.repo`; GitHub: `host.provider: github`,
+`host.org`, `host.repo`, and `gh auth login`), and run `dl doctor`: it prints one table of what the
+loop needs and exits 1 while any row is red.
 
-The host credential comes from `git credential fill` for `https://dev.azure.com/<org>`, else from
+On Azure DevOps the host credential comes from `git credential fill` for `https://dev.azure.com/<org>`, else from
 the variable `host.token_env` names. It is never printed and never put in a URL.
 
 ## Upgrade

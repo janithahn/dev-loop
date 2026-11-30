@@ -44,7 +44,7 @@ def env(tmp_path: Path) -> dict[str, str]:
 def repo(tmp_path: Path, env: dict[str, str]) -> Path:
     work = tmp_path / "work"
     work.mkdir()
-    git(work, env, "init", "-q")
+    git(work, env, "init", "-q", "-b", "main")
     init.init(work)
     git(work, env, "add", "-A")
     return work

@@ -139,7 +139,9 @@ def test_l2_propose_refusals_leave_nothing_behind(
     slug = {"bad slug": "Bad_Slug", "existing slug": "demo", "remote unreachable": "offline"}[case]
     if case == "existing slug":
         propose(local, env)
-    if case == "remote unreachable":
+    if case == "remote unreachable":  # 0.4.24: and no local main to branch from offline
+        git(local, env, "checkout", "-q", "--detach")
+        git(local, env, "branch", "-D", "main")
         git(local, env, "remote", "set-url", "origin", str(local.parent / "missing.git"))
     before = state(local, env)
     done = dl(local, env, "propose", slug)

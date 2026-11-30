@@ -178,7 +178,7 @@ def test_done_touched_paths_under_a_non_ascii_root(
     (root / "dev-loop.yaml").write_text(
         "version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n", "utf-8")
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(root))
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
     make(root, "y")
     run = subprocess.run
 

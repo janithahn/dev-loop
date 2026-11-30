@@ -2,7 +2,8 @@
 
 `<branches.remote>/<branches.integration>` is fetched first. Then the worktree is created, on
 `branches.change_prefix<slug>` from that ref, so the change folder is written on the change's
-own branch.
+own branch. A fetch that fails or runs past FETCH_TIMEOUT (an unreachable host) branches from the
+local integration branch instead, said in one line; with no local one either, exit 1.
 Prints the worktree path. Already on that branch: the folder is written in place, no fetch,
 no worktree, and the root is printed. An existing branch is refused unless `--resume`: then the
 worktree on it is used, or one added on it, and its folder continued.
@@ -15,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from .config import project_root, required
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 PLUGIN = Path(os.environ.get("CLAUDE_PLUGIN_ROOT") or Path(__file__).resolve().parents[2])
+FETCH_TIMEOUT = 20  # seconds; a host that does not answer by then is treated as offline
 
 
 def fill(text: str, values: dict[str, str]) -> str:
@@ -40,10 +43,23 @@ def write_folder(folder: Path, slug: str, title: str) -> None:
 
 
 def fetch(root: Path, remote: str, integration: str) -> None:
-    done = subprocess.run(["git", "fetch", remote, integration], cwd=root,
-                          capture_output=True, text=True, check=False)
+    """Fetch the integration branch; ValueError with git's last line, or the timeout.
+
+    stderr goes to a file, not a pipe: an ssh child that outlives a killed git would hold a
+    pipe open and the wait with it. No prompt for a credential: nobody may be there to answer.
+    """
+    env = os.environ | {"GIT_TERMINAL_PROMPT": "0"}
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        try:
+            done = subprocess.run(["git", "fetch", remote, integration], cwd=root, env=env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=err, check=False, timeout=FETCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"timed out after {FETCH_TIMEOUT} s") from None
+        err.seek(0)
+        lines = err.read().strip().splitlines()
     if done.returncode:
-        raise ValueError(done.stderr.strip().splitlines()[-1] if done.stderr else "git failed")
+        raise ValueError(lines[-1] if lines else "git failed")
 
 
 def worktree(root: Path, branch: str, base: str | None, slug: str) -> Path:
@@ -88,7 +104,11 @@ def change_tree(root: Path, branch: str, branches: dict[str, str], slug: str) ->
     try:
         fetch(root, remote, integration)
     except ValueError as error:
-        raise ValueError(f"cannot fetch {remote}/{integration}: {error}") from None
+        if not git_lines(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{integration}"):
+            raise ValueError(f"cannot fetch {remote}/{integration}: {error}") from None
+        print(f"dl propose: cannot fetch {remote}/{integration} ({error}); branching from local "
+              f"{integration}", file=sys.stderr)
+        return worktree(root, branch, integration, slug)
     return worktree(root, branch, f"{remote}/{integration}", slug)
 
 

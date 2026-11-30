@@ -135,17 +135,23 @@ def retargets(root: Path, values: dict[str, Any], dotted: str) -> list[tuple[Pat
     return [(path, role["model"]) for _, path in files]
 
 
-def rewrite(path: Path, model: str) -> None:
-    """Rewrite the frontmatter's model: line, every other byte kept; OSError names the file."""
+def retext(path: Path, model: str) -> str | None:
+    """Return the file's text with the model: line set (None: already set); nothing written."""
     text = path.read_bytes().decode("utf-8")
     line = model_line(text)
     if line is None:
         msg = f"{path.name}: no model: line in its frontmatter"
         raise ValueError(msg)
-    if line.group(1) == model:
+    return None if line.group(1) == model else text[: line.start(1)] + model + text[line.end(1) :]
+
+
+def rewrite(path: Path, model: str, text: str | None = None) -> None:
+    """Rewrite the frontmatter's model: line (or write text from retext); OSError names the file."""
+    text = text or retext(path, model)
+    if text is None:
         return
     try:
-        store.write_durable(path, text[: line.start(1)] + model + text[line.end(1) :])
+        store.write_durable(path, text)
     except OSError as error:  # a 500 naming the file; drift shows it until fixed
         msg = f"{path}: {error}"
         raise OSError(msg) from error

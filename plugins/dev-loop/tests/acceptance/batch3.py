@@ -63,6 +63,8 @@ def env(tmp_path: Path) -> dict[str, str]:
         folder.mkdir(parents=True)
     (tools / "dl").write_text(f'#!/bin/sh\nexec bash "{DL}" "$@"\n', encoding="utf-8")
     (tools / "dl").chmod(0o755)
+    (tools / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")  # doctor's tools row
+    (tools / "claude").chmod(0o755)  # asks for the CLI; a CI runner has none
     base = {k: v for k, v in os.environ.items() if k not in DROP and not k.startswith("GIT_")}
     out = base | {
         "HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
@@ -77,7 +79,7 @@ def env(tmp_path: Path) -> dict[str, str]:
 
 def f_hub(tmp_path: Path, env: dict[str, str]) -> Path:
     """F-HUB: a bare hub, cloned, one commit pushed."""
-    git(tmp_path, env, "init", "-q", "--bare", "hub.git")
+    git(tmp_path, env, "init", "-q", "-b", "main", "--bare", "hub.git")
     git(tmp_path, env, "clone", "-q", "hub.git", "work")
     work = tmp_path / "work"
     (work / "README.md").write_text("# app\n", encoding="utf-8")
@@ -121,12 +123,13 @@ def reds(work: Path, env: dict[str, str]) -> dict[str, str]:
 
 
 def path_without(tool: str, tmp_path: Path) -> str:
-    """A PATH holding a link to every executable on today's PATH except `tool`."""
+    """A PATH holding a link to every executable on the harness PATH (its own bin first, then
+    today's PATH) except `tool`."""
     shadow = tmp_path / f"no-{tool}"
     shadow.mkdir()
-    for folder in os.environ["PATH"].split(os.pathsep):
+    for folder in [str(tmp_path / "bin"), *os.environ["PATH"].split(os.pathsep)]:
         for entry in Path(folder).glob("*") if Path(folder).is_dir() else []:
             link = shadow / entry.name
             if entry.name != tool and not link.exists() and os.access(entry, os.X_OK):
                 link.symlink_to(entry)
-    return f"{tmp_path / 'bin'}{os.pathsep}{shadow}"
+    return str(shadow)

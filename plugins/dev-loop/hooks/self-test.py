@@ -10,14 +10,15 @@ PyYAML"); any of them when it is still running after TIMEOUT or adds a line to
 line naming a hook not started here is another's). The gate's event is a main session's (no
 agent, no role): it is never judged, so the gate's heartbeat stays proof of a real call. That
 event needs none of what judging an agent needs, so IMPORTS loads those as the gate does
-(`python3 -S`, the plugin venv's packages) and a failure there names `context-gate` too.
+(bin/dl-python -S, the plugin venv's packages) and a failure there names `context-gate` too.
 The done guard's event is a Stop it already held, so it reads no change folder. The rules
 guard's event names no guarded file, so it loads no config: PyYAML missing is IMPORTS' to name.
 
 hooks.json runs it in the bootstrap's own command, after it: a session's commands start side by
 side, and a venv the bootstrap is still building would be named broken on a first session.
 
-Broken hooks: one `systemMessage` naming them and `dl doctor`. All pass: nothing. It never blocks
+Broken hooks, or a plugin venv the bootstrap could not build (its `venv.failed` marker): one
+`systemMessage` naming them and `dl doctor`. All pass: nothing. It never blocks
 the session: exit 0 always, its own crash included (said the same way, and logged).
 `--list` prints `ok <hook>` or `broken <hook>`, a line each, for `dl doctor`.
 """
@@ -34,13 +35,16 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
 # seconds: each hook's and the whole run's (they run side by side); a loaded machine is slow.
-# DEV_LOOP_SELF_TEST_TIMEOUT raises it where a host is known to be busy (and in its own tests).
-TIMEOUT = float(os.environ.get("DEV_LOOP_SELF_TEST_TIMEOUT") or 5)
+# Windows starts a process several times slower (and scans a fresh venv on first use): 20 s
+# there, still far under a hung hook. DEV_LOOP_SELF_TEST_TIMEOUT raises it on a busy host.
+TIMEOUT = float(os.environ.get("DEV_LOOP_SELF_TEST_TIMEOUT") or (20 if sys.platform == "win32"
+                                                                   else 5))
 LOG = Path.home() / ".claude" / "dev-loop" / "hook-errors.jsonl"  # as dev_loop.hookenv names it
 DL = 'bash "${CLAUDE_PLUGIN_ROOT}/bin/dl" config get version'
 # what the gate imports to judge an agent's call, found as the gate finds it; exit 0 or broken
 IMPORTS = (
-    'python3 -S -c "import sys; sys.path.insert(0, sys.argv[1]); '
+    'bash "${CLAUDE_PLUGIN_ROOT}/bin/dl-python" -S -c '
+    '"import sys; sys.path.insert(0, sys.argv[1]); '
     "from dev_loop.hookenv import add_venv; add_venv(); "
     'import dev_loop.config, dev_loop.dashboard.gate, dev_loop.dashboard.scan" '
     '"${CLAUDE_PLUGIN_ROOT}/src"'
@@ -73,6 +77,15 @@ def environment() -> dict[str, str]:
         config = env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
         env["CLAUDE_PLUGIN_DATA"] = Path(config, "plugins", "data", "dev-loop-dev-loop").as_posix()
     return env
+
+
+def build_failed() -> str | None:
+    """Return the bootstrap's failure line (venv.failed beside the venv), or None."""
+    marker = Path(environment()["CLAUDE_PLUGIN_DATA"], "venv.failed")
+    try:
+        return marker.read_text("utf-8").strip().splitlines()[0] or "no reason given"
+    except (OSError, IndexError):
+        return None
 
 
 def logged() -> list[str]:
@@ -121,9 +134,12 @@ def main(argv: list[str]) -> None:
             print(f"{'ok' if ok else 'broken'} {name}")  # noqa: T201 - doctor reads the lines
         return
     broken = [name for name, ok in passed.items() if not ok]
-    if broken:
-        said = f"dev-loop self-test: broken hooks: {', '.join(broken)}; run dl doctor"
-        print(json.dumps({"systemMessage": said}))  # noqa: T201 - stdout is the hook's answer
+    said = [f"broken hooks: {', '.join(broken)}"] if broken else []
+    if failed := build_failed():
+        said.append(f"the plugin environment failed to build: {failed}")
+    if said:
+        line = f"dev-loop self-test: {'; '.join(said)}; run dl doctor"
+        print(json.dumps({"systemMessage": line}))  # noqa: T201 - stdout is the hook's answer
 
 
 if __name__ == "__main__":

@@ -280,7 +280,7 @@ def test_fast_track_sees_a_moved_integration_branch(
     config = "version: 1\nbranches: {integration: trunk-x}\n"
     commit(root, {"dev-loop.yaml": config})
     bare, clone = (tmp_path_factory.mktemp(n) / "r" for n in ("bare", "clone"))
-    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", "--bare", str(bare)], check=True)
     subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(bare)], check=True)
     subprocess.run(["git", "-C", str(root), "push", "-q", "origin", "HEAD:trunk-x"], check=True)
     subprocess.run(["git", "-C", str(root), "fetch", "-q", "origin"], check=True)

@@ -191,7 +191,7 @@ def changed(root: Path, steps: dict[str, str], covers: dict[str, str], path: str
     cfg["verify"]["covers"] = covers
     cfg["size"] = {"production": list(production)}
     (root / "dev-loop.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    git(root.parent, "init", "-q", "--bare", f"{root.name}-origin.git")
+    git(root.parent, "init", "-q", "-b", "main", "--bare", f"{root.name}-origin.git")
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "user.email", "noreply@example.invalid")
     git(root, "config", "user.name", "t")

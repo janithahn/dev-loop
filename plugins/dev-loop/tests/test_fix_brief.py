@@ -53,7 +53,7 @@ def defaults() -> dict[str, object]:
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     repo = tmp_path / "repo"
     (repo / "src").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
     (repo / "dev-loop.yaml").write_text("version: 1\n", encoding="utf-8")
     change = repo / ".dev-loop/changes/ch1"
     change.mkdir(parents=True)

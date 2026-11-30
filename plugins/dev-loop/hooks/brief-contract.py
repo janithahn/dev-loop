@@ -4,7 +4,10 @@ The call's prompt must carry every heading of `briefs.sections`, each with a non
 list at most `briefs.max_read_first` files (bullet lines) under "Read first". `briefs.enforce`:
 warn says the gap to the model and allows; block exits 2 with the gap on stderr. A bad project
 dev-loop.yaml is said on stderr and the shipped defaults check the call; a crash of its own
-fails open and loud: exit 1, one stderr line. The project is
+fails open and loud: exit 1, one stderr line. A missing dependency (no PyYAML for the config, a
+module that will not import) refuses the call instead: exit 2, one line naming the fix. A brief
+it cannot check is never let through in silence, and refusing an agent call deadlocks nothing:
+the session keeps its shell to run the bootstrap. The project is
 CLAUDE_PROJECT_DIR, else git's top level; the code is this hook's own plugin, wherever installed.
 `briefs.agent_types`: when not empty, only a call whose `subagent_type` is listed is checked.
 `briefs.change_line`: when true, a `Change: <name>` line is required.
@@ -95,10 +98,13 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         code = main()
-    except BaseException as error:  # noqa: BLE001 - fail open, loud: SystemExit too, never block
+    except BaseException as error:  # noqa: BLE001 - fail open, loud: SystemExit too
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-        from dev_loop.hookenv import crashed
+        from dev_loop.hookenv import crashed, refuse, unmet
 
-        crashed("brief-contract", error, "call allowed")  # the line, and hook-errors.jsonl
-        code = 1
+        if reason := unmet(error):  # a missing dependency: refused, said, logged
+            code = refuse("brief-contract", error, reason)
+        else:
+            crashed("brief-contract", error, "call allowed")  # the line, and hook-errors.jsonl
+            code = 1
     sys.exit(code)

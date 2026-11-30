@@ -32,7 +32,7 @@ def proj(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A checkout on `main` with a bare origin; worktrees in each state under proj-wt."""
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     origin = tmp_path / "origin.git"
-    sh("git", "init", "-q", "--bare", str(origin), cwd=tmp_path)
+    sh("git", "init", "-q", "-b", "main", "--bare", str(origin), cwd=tmp_path)
     root = tmp_path / "proj"
     root.mkdir()
     sh("git", "init", "-q", "-b", "main", ".", cwd=root)
@@ -266,7 +266,7 @@ def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, remote: str | None
     sh("git", "config", "user.name", "t", cwd=root)
     if remote:
         bare = tmp_path / "remote.git"
-        sh("git", "init", "-q", "--bare", str(bare), cwd=tmp_path)
+        sh("git", "init", "-q", "-b", "main", "--bare", str(bare), cwd=tmp_path)
         sh("git", "remote", "add", remote, str(bare), cwd=root)
     _commit(root, "base")
     if remote:

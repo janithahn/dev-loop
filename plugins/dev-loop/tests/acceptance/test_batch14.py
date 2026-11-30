@@ -28,7 +28,7 @@ from dev_loop import schema
 from dev_loop.__main__ import TABLE
 from dev_loop.ci.steps import CHOICES
 from dev_loop.records import record
-from harness import PLUGIN, Run, f_chg, f_hub, f_local, files
+from harness import PLUGIN, Run, commit_on_main, f_chg, f_hub, f_local, files
 
 ROOT = PLUGIN.parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -238,7 +238,8 @@ def hook_triples() -> set[tuple[str, frozenset[str], str]]:
             matcher = frozenset(filter(None, group.get("matcher", "").split("|")))
             for hook in group["hooks"]:  # one command may run two files: the bootstrap, then
                 for name in re.findall(r"/([\w.-]+)\"", hook["command"]):  # the self-test
-                    out.add((event, matcher, name))
+                    if name != "dl-python":  # 0.4.24: the interpreter each Python hook runs on
+                        out.add((event, matcher, name))
     return out
 
 
@@ -332,7 +333,7 @@ def hook_cases() -> list[tuple[str, str, str, dict[str, object]]]:
         for group in groups:
             parts = [part for hook in group["hooks"] for part in hook["command"].split("; ")]
             for part in parts:
-                name = re.findall(r"/([\w.-]+)\"", part)[0]
+                name = re.findall(r"/([\w.-]+)\"", part)[-1]  # the file, after bin/dl-python
                 for body in EVENTS[event]:
                     tool = str(body.get("tool_name", ""))
                     if name != "dl-bootstrap" and re.fullmatch(group.get("matcher", ".*"), tool):
@@ -525,8 +526,7 @@ def test_p5_size_cap_boundaries(tmp_path: Path, lines: int, green: bool) -> None
     size = '{cap: 50, advise: 20, production: ["lib/**"], exclude: ["**/test_*"], ' \
            'generated: ["lib/gen/**"]}'
     assert call(user, proj, ("config", "set", "size", size))[0] == 0
-    user.git(proj, "commit", "-qam", "size")
-    user.git(proj, "push", "-q", "origin", "main")
+    commit_on_main(user, proj, "size")
     user.git(proj, "checkout", "-q", "-b", "work")
     (proj / "lib" / "gen").mkdir(parents=True)
     (proj / "lib" / "a.py").write_text("x\n" * lines, encoding="utf-8")
@@ -600,8 +600,7 @@ def test_p6_runner_soak(tmp_path: Path) -> None:
     workers = f"{{w1: {{checkout: {proj}, worktrees: {tmp_path / 'wt'}, never: []}}}}"
     for key, value in (("workers", workers), ("cleanup.max_log_mb", "1")):
         assert call(user, proj, ("config", "set", key, value))[0] == 0
-    user.git(proj, "commit", "-qam", "workers")
-    user.git(proj, "push", "-q", "origin", "main")
+    commit_on_main(user, proj, "workers")
     script = PLUGIN / "src" / "dev_loop" / "tasks" / "worker.sh"
     runner = subprocess.Popen(["bash", str(script)], env=soak_env(user, proj),
                               start_new_session=True, stdout=subprocess.DEVNULL,

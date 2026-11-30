@@ -12,7 +12,11 @@
 5. A Bash command that runs `records approve` (the owner's step) is denied; --help too.
 Exit 2 denies with one line on stderr. A malformed event or a crash of its own, SystemExit
 included, fails open and loud: exit 1, one stderr line and one in hook-errors.jsonl
-(dev_loop.hookenv.crashed). Names only, never the call's text.
+(dev_loop.hookenv.crashed). A missing dependency (no PyYAML for the config) refuses instead: only a
+call that names a guarded file needs the config, so refusing it deadlocks nothing. The one
+exception is rule 4, which every Bash call reaches once `ci_only` is set: refusing there would
+leave the session no shell to run the bootstrap with, so it is skipped, said and logged.
+Names only, never the call's text.
 """
 
 from __future__ import annotations
@@ -127,7 +131,15 @@ def deny_ci_only(call: dict[str, Any]) -> str:
     mine = Path(os.environ.get("CLAUDE_PROJECT_DIR", ""), "dev-loop.yaml")  # a hook always has it
     if not mine.is_file() or "ci_only" not in mine.read_text(encoding="utf-8"):
         return ""  # the fast path: the key is not set, no YAML parse
-    loaded = config()[1]
+    try:
+        loaded = config()[1]
+    except BaseException as error:  # noqa: BLE001 - SystemExit too: PyYAML missing
+        from dev_loop.hookenv import FIX, crashed, unmet  # noqa: PLC0415 - config() set the path
+
+        if not (reason := unmet(error)):
+            raise
+        crashed("rules-guard", error, f"gates.ci_only not checked ({reason}); {FIX}")  # loud
+        return ""
     if loaded.error:  # a refused file: the list cannot be trusted, fail open and loud
         raise ValueError(loaded.error)
     patterns = [re.compile(pattern) for pattern in loaded.get("gates.ci_only")]
@@ -232,10 +244,13 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         code = main()
-    except BaseException as error:  # noqa: BLE001 - fail open, loud: SystemExit too, never block
+    except BaseException as error:  # noqa: BLE001 - fail open, loud: SystemExit too
         sys.path.insert(0, SRC)
-        from dev_loop.hookenv import crashed
+        from dev_loop.hookenv import crashed, refuse, unmet
 
-        crashed("rules-guard", error, "call allowed")  # the line, and hook-errors.jsonl
-        code = 1
+        if reason := unmet(error):  # a guarded file it cannot place: refused, said, logged
+            code = refuse("rules-guard", error, reason)
+        else:
+            crashed("rules-guard", error, "call allowed")  # the line, and hook-errors.jsonl
+            code = 1
     sys.exit(code)

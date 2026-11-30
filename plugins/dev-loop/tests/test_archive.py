@@ -31,7 +31,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-qm", "init")
     bare = tmp_path.parent / f"{tmp_path.name}-remote.git"
-    git(tmp_path, "init", "-q", "--bare", str(bare))
+    git(tmp_path, "init", "-q", "-b", "main", "--bare", str(bare))
     git(tmp_path, "remote", "add", "origin", str(bare))
     git(tmp_path, "push", "-q", "origin", "main")
     return tmp_path

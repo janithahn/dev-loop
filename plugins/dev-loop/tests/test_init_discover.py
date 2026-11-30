@@ -21,7 +21,7 @@ DOCS = [
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
     for name in DOCS:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("x\n", encoding="utf-8")
@@ -38,7 +38,7 @@ def test_discover_finds_root_docs_conventions_adr_and_area_guides(repo: Path) ->
 
 
 def test_templates_folders_are_not_guides(tmp_path: Path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
     for name in ("CLAUDE.md", "templates/CLAUDE.md", "plugin/templates/AGENTS.md"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("x\n", encoding="utf-8")
@@ -82,7 +82,7 @@ def test_an_empty_list_set_by_hand_counts_as_set(repo: Path) -> None:
 
 
 def test_nothing_found_writes_nothing(tmp_path: Path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
     (tmp_path / "dev-loop.yaml").write_text("version: 1\n", encoding="utf-8")
     assert init_discover.apply(tmp_path) == []
     assert (tmp_path / "dev-loop.yaml").read_text(encoding="utf-8") == "version: 1\n"

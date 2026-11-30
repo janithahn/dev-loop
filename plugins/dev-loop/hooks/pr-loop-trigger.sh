@@ -23,7 +23,7 @@
 PLUGIN="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 
-command="$(python3 -c '
+command="$(bash "$PLUGIN/bin/dl-python" -c '
 import json, re, sys
 try:
     payload = json.load(sys.stdin)

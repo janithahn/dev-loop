@@ -12,7 +12,7 @@
 PLUGIN="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 
-file="$("${DL_PYTHON:-python3}" -c "import json,sys; print(json.load(sys.stdin).get('tool_input',{}).get('file_path',''))" 2>/dev/null | tr '\134' '/')"
+file="$(bash "$PLUGIN/bin/dl-python" -c "import json,sys; print(json.load(sys.stdin).get('tool_input',{}).get('file_path',''))" 2>/dev/null | tr '\134' '/')"
 [ -n "$file" ] || exit 0
 guard="$(cd "${ROOT:-.}" && bash "$PLUGIN/bin/dl" config get gates.on_edit)" \
   || { echo "guard-on-edit: cannot read gates.on_edit; skipped" >&2; exit 0; }

@@ -8,6 +8,7 @@ here. A row that fails on today's code is a strict xfail naming its symptom, so 
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -249,7 +250,10 @@ def test_k5_block_holds_without_pyyaml(no_yaml: Path, env: dict[str, str]) -> No
     assert done.returncode == 2, done
 
 
-@pytest.mark.xfail(strict=True, reason="AT K-5: no PyYAML: plan-recall exits 1 and says nothing")
+# AT K-5 for plan-recall is an environment test: the hook says "recall unavailable: ..." where the
+# test's Python has PyYAML (CI and dev machines alike); expected to fail only where it is absent.
+@pytest.mark.xfail(importlib.util.find_spec("yaml") is None, strict=True,
+                   reason="AT K-5: no PyYAML: plan-recall exits 1 and says nothing")
 def test_k5_plan_recall_says_unavailable_without_pyyaml(
         no_yaml: Path, env: dict[str, str]) -> None:
     payload = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "/dev-loop:plan demo",

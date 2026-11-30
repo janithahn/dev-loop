@@ -53,7 +53,7 @@ class Run:
 def f_hub(user: Run, remote: str = "origin") -> Path:
     """F-HUB: a bare repo as the hub, cloned, one commit pushed (F-HUB2: remote named hub)."""
     hub, proj = user.base / "hub.git", user.base / "proj"
-    user.git(user.base, "init", "-q", "--bare", str(hub))
+    user.git(user.base, "init", "-q", "--bare", "-b", "main", str(hub))
     user.git(user.base, "clone", "-q", "-o", remote, str(hub), str(proj))
     (proj / "README.md").write_text("demo\n", encoding="utf-8")
     user.git(proj, "add", "README.md")
@@ -68,9 +68,16 @@ def f_local(user: Run) -> Path:
     assert user.dl(proj, "init", "--host", "local").returncode == 0
     assert user.dl(proj, "config", "set", "verify.steps", '{unit: "true"}').returncode == 0
     user.git(proj, "add", "-A")
-    user.git(proj, "commit", "-q", "-m", "dl init")
-    user.git(proj, "push", "-q", "origin", "main")
+    commit_on_main(user, proj, "dl init")
     return proj
+
+
+def commit_on_main(user: Run, proj: Path, message: str) -> None:
+    """Commit the tracked and staged files on main and push: a set-up step, so it skips the
+    project's own githooks, which refuse main by design once `dl init` wrote them (they run
+    wherever `dl` is on PATH, as in CI)."""
+    user.git(proj, "-c", "core.hooksPath=/dev/null", "commit", "-qam", message)
+    user.git(proj, "-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "main")
 
 
 def f_chg(user: Run) -> tuple[Path, Path]:

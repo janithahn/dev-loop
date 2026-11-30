@@ -182,7 +182,7 @@ def test_the_dl_command_runs_the_stack_rebase(
 ) -> None:
     from dev_loop.ci import stack_rebase  # noqa: PLC0415 - the module under test
 
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)  # noqa: S607
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)  # noqa: S607
     subprocess.run(["git", "-C", str(tmp_path), "config", "core.autocrlf", "false"], check=True)  # noqa: S607
     (tmp_path / "dev-loop.yaml").write_text("branches: {integration: trunk}\n", "utf-8")
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))

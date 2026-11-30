@@ -91,7 +91,7 @@ def test_files_win(root: Path) -> None:
     write(changes / "fb/status.md", "| 11 | part a | 1 | 0/0/0 | 0/0/0 | 1 |\n")
     for name in (f"{ANALYSIS}/x.py", f"{WORKSPACE}/y.py"):
         write(root / name, "")
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "Merged PR 11: part a")  # touches both packages
     out = pitfalls(root, [f"{ANALYSIS}/runner.py"])
@@ -123,7 +123,7 @@ def test_history_and_five(root: Path) -> None:
     write(changes / "m/learnings.md", planted("m", "9"))  # a PR id (13), never merged
     write(changes / "m/status.md", "| 13 | part a | 1 | 0/0/0 | 0/0/0 | 1 |\n")
     write(root / f"{WORKSPACE}/h.py", "")
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "Merged PR 12: history")
     history = pitfalls(root, [f"{WORKSPACE}/q.py"])
@@ -179,7 +179,7 @@ def test_shallow(root: Path) -> None:
     """Major 2: a shallow clone says its older PRs are not attributed."""
     write(root / "REVIEW-PITFALLS.md", DOC)
     write(root / ".dev-loop/changes/h/learnings.md", planted("h", "9", f"{WORKSPACE}/h.py"))
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "one")
     write(root / "x.txt", "x")
@@ -235,7 +235,7 @@ def test_do_not_repeat(root: Path) -> None:
     }
     for change, plant in plants.items():
         write(changes / change / "learnings.md", rule(*plant))
-    git(root, "init", "-q")  # with git the lessons' own files place them
+    git(root, "init", "-q", "-b", "main")  # with git the lessons' own files place them
     git(root, "add", "-A")
     git(root, "commit", "-qm", "start")
     out = do_not_repeat(root, [f"{ANALYSIS}/runner.py"])
@@ -272,7 +272,7 @@ def busy_repo(root: Path) -> None:
     record.write(root, "old", record.parse("lesson", pairs))
     write(root / CHANGES / "c/proposal.md", "p")
     write(root / CHANGES / "old/status.md", "| 11 | part a | 1 | 0/0/0 | 0/0/0 | 1 |\n")
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     for pr in (11, 12, 13):
         for i in range(200):
             write(root / f"{ANALYSIS}/pr{pr}/f{i}.py", "x\n")

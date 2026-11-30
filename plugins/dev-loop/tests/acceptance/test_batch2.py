@@ -162,7 +162,8 @@ def _broken(user: Run) -> tuple[Path, Path]:
     proj, work = f_chg(user)
     for root in (proj, work):
         (root / "dev-loop.yaml").write_text(BROKEN, encoding="utf-8")
-    user.git(work, "commit", "-q", "-am", "a bad config")  # committed, so dl pr can rebase
+    # committed, so dl pr can rebase; past the githooks, whose own config read refuses it
+    user.git(work, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-am", "a bad config")
     return proj, work
 
 
@@ -207,14 +208,17 @@ def test_c10_push_guard_refuses_on_a_bad_config(user: Run) -> None:
     assert '"deny"' in done.stdout, (done.stdout, done.stderr)
 
 
-def test_c11_config_set_validates_and_keeps_a_backup(user: Run) -> None:
+def test_c11_config_set_validates_and_edits_in_place(user: Run) -> None:
+    """0.4.24: the key is edited in place and no .bak is left in the repository (it was kept as
+    dev-loop.yaml.bak, which a field run found untracked in the repo root)."""
     proj = f_hub(user)
     path = proj / "dev-loop.yaml"
     path.write_text("version: 1\n", encoding="utf-8")
     first = user.dl(proj, "config", "set", "size.cap", "300")
     assert first.returncode == 0, first.stderr
     assert yaml.safe_load(path.read_text(encoding="utf-8"))["size"]["cap"] == 300
-    assert (proj / "dev-loop.yaml.bak").read_text(encoding="utf-8") == "version: 1\n"
+    assert path.read_text(encoding="utf-8") == "version: 1\nsize:\n  cap: 300\n"
+    assert not (proj / "dev-loop.yaml.bak").exists()
     written = path.read_bytes()
     for key, value in (("size.cap", "5"), ("nope.key", "1")):
         done = user.dl(proj, "config", "set", key, value)

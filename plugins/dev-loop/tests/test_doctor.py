@@ -382,8 +382,8 @@ def test_github_logged_out_is_red(gh_proj: Path, capsys: pytest.CaptureFixture[s
 def local_proj(proj: Path, tmp_path: Path) -> Path:
     """A git repo whose `hub` remote is a reachable bare repository, provider local."""
     bare = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
-    subprocess.run(["git", "init", "-q", str(proj)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", "--bare", str(bare)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(proj)], check=True)
     subprocess.run(["git", "-C", str(proj), "remote", "add", "hub", str(bare)], check=True)
     (proj / "dev-loop.yaml").write_text(
         "version: 1\nbranches: {remote: hub}\nhost: {provider: local}\n" + STEPS)

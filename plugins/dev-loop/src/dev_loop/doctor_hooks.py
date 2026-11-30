@@ -6,11 +6,14 @@ naming each hook, error class and count (never text). `hook self-test` runs
 `hooks/self-test.py --list`: every guard once on a harmless event, red on a broken one. The
 context-gate row reads the same run: self_test_lines keeps one per plugin, and `dl doctor` forgets
 it as each run of its rows starts, so no verdict outlives the run that asked for it.
+`plugin environment` is red while bin/dl-bootstrap's `venv.failed` marker is there (its line says
+what failed and where the log is); a ready venv or none yet (dl runs on another Python) is green.
 """
 
 from __future__ import annotations
 
 import functools
+import os
 import subprocess
 import sys
 import time
@@ -31,6 +34,20 @@ def errors_row() -> Row:
     total = sum(found.values())
     detail = f"{total} in the last 24 h: {named} (clears a day after the last)"
     return ("hook errors", False, detail)
+
+
+def environment_row() -> Row:
+    """The plugin venv: ready, never built, or failed (the bootstrap's marker says why)."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    data = Path(os.environ.get("CLAUDE_PLUGIN_DATA")
+                or Path(config, "plugins", "data", "dev-loop-dev-loop"))
+    if (data / "venv" / ".ready").is_file():
+        return ("plugin environment", True, f"ready at {data / 'venv'}")
+    try:
+        failed = (data / "venv.failed").read_text("utf-8").strip().splitlines()[:1]
+    except OSError:
+        return ("plugin environment", True, f"not built; dl runs on {sys.executable}")
+    return ("plugin environment", False, f"build failed: {''.join(failed) or 'no reason given'}")
 
 
 @functools.cache  # one run a doctor run: doctor.rows clears it first
@@ -64,4 +81,5 @@ def self_test_row(plugin: Path) -> Row:
 
 
 def rows(plugin: Path) -> list[Row]:
-    return [self_test_row(plugin), errors_row()]  # the self-test first: its crashes are logged
+    # the self-test before the errors row: its crashes are logged
+    return [environment_row(), self_test_row(plugin), errors_row()]

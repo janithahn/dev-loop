@@ -53,7 +53,7 @@ def env(tmp_path: Path) -> dict[str, str]:
 
 @pytest.fixture
 def repo(tmp_path: Path, env: dict[str, str]) -> Path:
-    git(tmp_path, "init", "-q", "--bare", "remote.git")
+    git(tmp_path, "init", "-q", "-b", "main", "--bare", "remote.git")
     work = tmp_path / "work"
     work.mkdir()
     git(work, "init", "-q", "-b", "trunk")

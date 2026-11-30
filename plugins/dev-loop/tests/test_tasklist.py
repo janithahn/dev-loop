@@ -37,7 +37,7 @@ brief one
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     (tmp_path / ".dev-loop" / "changes" / "c1").mkdir(parents=True)
-    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "base")
     _git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
     return tmp_path

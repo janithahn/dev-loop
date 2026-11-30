@@ -63,7 +63,7 @@ def test_changed_lines(root: Path) -> None:
     config = root / "dev-loop.yaml"
     config.write_text(config.read_text(encoding="utf-8") + 'size:\n  generated: ["gen/*"]\n')
     write(root / "a.py", "one\n")
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "start")
     git(root, "checkout", "-qb", "work")

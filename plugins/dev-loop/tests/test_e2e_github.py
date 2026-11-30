@@ -61,6 +61,9 @@ def fake(tmp_path: Path) -> Path:
     script = folder / "gh"
     script.write_text(GH.format(python=sys.executable), encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    claude = folder / "claude"  # doctor's tools row asks for the CLI; CI runners have none
+    claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    claude.chmod(0o755)
     (folder / "replies.json").write_text(json.dumps(REPLIES), encoding="utf-8")
     (folder / "log.jsonl").write_text("", encoding="utf-8")
     return folder
@@ -68,7 +71,7 @@ def fake(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def env(tmp_path: Path, fake: Path) -> dict[str, str]:
-    """No real credential helper, user config or gh login; the fake gh first on PATH."""
+    """No real credential helper, user config or gh login; the fake gh and claude first on PATH."""
     (tmp_path / "gitconfig").write_text("", encoding="utf-8")
     drop = ("CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "GIT_DIR",
             "GH_TOKEN", "GITHUB_TOKEN", "DEV_LOOP_HOST_URL", "DEV_LOOP_HOST_TOKEN")

@@ -13,7 +13,16 @@ import json
 import shutil
 from typing import TYPE_CHECKING
 
-from test_dev_loop_context_gate import assistant, event, finish, gate, hook, plugin_copy, user
+from test_dev_loop_context_gate import (
+    assistant,
+    denied,
+    event,
+    finish,
+    gate,
+    hook,
+    plugin_copy,
+    user,
+)
 from test_dev_loop_fixtures import Tree
 
 if TYPE_CHECKING:
@@ -49,8 +58,10 @@ def test_a_gate_without_pyyaml_says_so_and_leaves_no_heartbeat(tree: Tree) -> No
     extra = {"CLAUDE_PLUGIN_DATA": str(tree.root / "data")}
     code, out, err = finish(hook(tree, json.dumps(event(tree)), extra=extra))
     assert code == 0, err
-    assert json.loads(out) == {"systemMessage": "dev-loop gate is not enforcing: dev-loop config: "
-                               "PyYAML is missing: pip install pyyaml; run dl doctor"}
+    answer = json.loads(out)  # 0.4.24: a subagent's call it cannot judge is denied besides
+    assert answer["systemMessage"] == ("dev-loop gate is not enforcing: dev-loop config: "
+                                       "PyYAML is missing: pip install pyyaml; run dl doctor")
+    assert "PyYAML is missing" in denied(answer)
     assert not heartbeat(tree).exists()
     for log in ("hook-errors.jsonl", "gate-errors.jsonl"):
         (row,) = heartbeat(tree).with_name(log).read_text("utf-8").splitlines()
@@ -66,8 +77,10 @@ def test_a_gate_with_a_missing_module_says_so_and_leaves_no_heartbeat(tree: Tree
     started = hook(tree, json.dumps(event(tree)), copy / "hooks" / "context-gate.py")
     code, out, err = finish(started)
     assert code == 0, err
-    assert json.loads(out) == {"systemMessage": "dev-loop gate is not enforcing: "
-                               "ModuleNotFoundError dev_loop.dashboard.gate; run dl doctor"}
+    answer = json.loads(out)
+    assert answer["systemMessage"] == ("dev-loop gate is not enforcing: "
+                                       "ModuleNotFoundError dev_loop.dashboard.gate; run dl doctor")
+    assert "ModuleNotFoundError dev_loop.dashboard.gate" in denied(answer)
     assert not heartbeat(tree).exists()
 
 
@@ -82,8 +95,9 @@ def test_a_gate_stopped_by_any_other_exit_never_echoes_its_text(tree: Tree) -> N
     started = hook(tree, json.dumps(event(tree)), copy / "hooks" / "context-gate.py")
     code, out, err = finish(started)
     assert code == 0, err
-    assert json.loads(out) == {"systemMessage": "dev-loop gate is not enforcing: SystemExit; "
-                               "run dl doctor"}
+    answer = json.loads(out)
+    assert answer["systemMessage"] == "dev-loop gate is not enforcing: SystemExit; run dl doctor"
+    assert denied(answer) == "dev-loop gate cannot judge this call: SystemExit; run dl doctor"
     assert "PLANTED" not in out + err
 
 

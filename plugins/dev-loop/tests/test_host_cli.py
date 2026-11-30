@@ -43,7 +43,7 @@ def status(repo: Path, monkeypatch: pytest.MonkeyPatch, sha: str) -> list[Any]:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    git(tmp_path, "init", "-q")
+    git(tmp_path, "init", "-q", "-b", "main")
     (tmp_path / "dev-loop.yaml").write_text("version: 1\n", encoding="utf-8")
     return tmp_path
 

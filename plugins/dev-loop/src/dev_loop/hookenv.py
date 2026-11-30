@@ -1,11 +1,13 @@
 """What every Python hook shares: the plugin venv's packages on the path, and its crash said.
 
-The hooks run the system `python3`; `${CLAUDE_PLUGIN_DATA}/venv` (made by bin/dl-bootstrap) holds
-PyYAML. The venv may have been built on another Python 3 (`uv venv` picks its own), so every
-lib/python3.*/site-packages is added, and a Windows venv's Lib/site-packages. No venv: the
-system's site-packages (site.main() when the hook runs as `python -S`). A venv that is there but
-holds no PyYAML gets no fallback: the hook fails open and loud.
+The hooks run on bin/dl-python: the interpreter of `${CLAUDE_PLUGIN_DATA}/venv` (made by
+bin/dl-bootstrap, holding PyYAML) once it is ready, else python3. The venv may have been built on
+another Python 3 (`uv venv` picks its own), so every lib/python3.*/site-packages is added, and a
+Windows venv's Lib/site-packages. No venv: the system's site-packages (site.main() when the hook
+runs as `python -S`). A venv that is there but holds no PyYAML gets no fallback: see below.
 
+A law guard whose check cannot run for want of a dependency (unmet) refuses instead (refuse),
+where refusing deadlocks nothing; each guard's docstring says which way it goes.
 A hook's own crash, SystemExit included, fails open and loud (crashed): one stderr line and one
 line in ~/.claude/dev-loop/hook-errors.jsonl: the time, the hook, the error class and the hook's
 innermost own frame. Never prompt, tool or document text. errors_since counts those lines and the
@@ -25,6 +27,31 @@ PLUGIN = Path(__file__).resolve().parents[2]
 LOG_MAX = 1 << 20  # past it the log moves to hook-errors.1.jsonl
 WORD_MAX = 64  # a hook or error-class name read back from a log is no longer
 NO_YAML = "dev-loop config: PyYAML is missing: pip install pyyaml"  # config.py's own exit line
+
+
+FIX = "run dl doctor (or bin/dl-bootstrap)"  # what a guard that cannot run its check says
+
+
+def unmet(error: BaseException) -> str | None:
+    """Return why a hook's check cannot run for want of a dependency; None for any other error.
+
+    PyYAML missing (the config loader's exit) or a module that will not import. No other exit
+    text is echoed: it may quote a config value.
+    """
+    if isinstance(error, SystemExit) and error.code == NO_YAML:
+        return "PyYAML is missing"
+    if isinstance(error, ImportError):
+        return f"cannot import {error.name or 'a module'}"
+    return None
+
+
+def refuse(hook: str, error: BaseException, reason: str) -> int:
+    """Refuse the call for a dependency the check needs: one stderr line, logged; returns 2."""
+    said = f"{hook}: cannot run its check ({reason}); call refused; {FIX}"
+    print(said, file=sys.stderr)  # noqa: T201 - a hook's stderr line
+    with contextlib.suppress(Exception):  # the log is best effort; the refusal stands
+        log(hook, error)
+    return 2
 
 
 def errors_file() -> Path:

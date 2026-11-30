@@ -32,7 +32,7 @@ MISSES = [
 
 
 def _repo(root: Path, text: str) -> Path:
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
     (root / "conf.txt").write_text(text, encoding="utf-8")
     (root / "untracked.txt").write_text(HITS["github token"], encoding="utf-8")
     subprocess.run(["git", "-C", str(root), "add", "conf.txt"], check=True)

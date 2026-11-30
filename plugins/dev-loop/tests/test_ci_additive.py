@@ -28,7 +28,7 @@ def base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     (tmp_path / "dev-loop.yaml").write_text("version: 1\nfix_proves: {tests: ['tests/*']}\n")
     (tmp_path / "tests" / "test_one.py").write_text(ONE)
     (tmp_path / "tests" / "test_two.py").write_text(TWO)
-    git(tmp_path, "init", "-q")
+    git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-qm", "base")
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))

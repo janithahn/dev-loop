@@ -108,9 +108,12 @@ def test_i3_no_network_does_not_hang_session_start(h: Harness, blackhole: str) -
     env["PATH"] = os.pathsep.join([str(hang), env["PATH"]])
     env |= {"PIP_INDEX_URL": f"{blackhole}/simple", "UV_DEFAULT_INDEX": f"{blackhole}/simple",
             "UV_INDEX_URL": f"{blackhole}/simple", "PIP_CONFIG_FILE": os.devnull}
+    # 0.4.24: the venv step's cap is 600 s by default (ensurepip is slow on Windows); 60 here
+    env["DL_BOOTSTRAP_TIMEOUT"] = "60"
     done = h.sh(["bash", str(P / "bin/dl-bootstrap")], h.run_dir, limit=150, env=env)  # two 60 s steps
     assert done.returncode not in (0, 124), done.returncode
-    assert len(done.stderr.strip().splitlines()) == 1, done.stderr
+    *progress, last = done.stderr.strip().splitlines()  # 0.4.24: progress lines, then the failure
+    assert "could not create" in last and all(line.startswith("dl: ") for line in progress), done
     assert not (h.data / "venv/.ready").exists()
     assert h.dl(h.run_dir, "--help").returncode == 0  # dl still runs on a Python with PyYAML
 

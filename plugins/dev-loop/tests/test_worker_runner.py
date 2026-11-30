@@ -55,7 +55,7 @@ def home(tmp_path: Path) -> Path:
         (tmp_path / "bin" / name).write_text(text, encoding="utf-8")
         (tmp_path / "bin" / name).chmod(0o755)
     checkout = tmp_path / "co"
-    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(checkout)], check=True)
     origin = str(tmp_path / "gone" / "sample-repo.git")
     subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", origin], check=True)
     return tmp_path

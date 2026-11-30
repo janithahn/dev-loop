@@ -92,7 +92,7 @@ def test_done_is_judged_against_the_checkout(
     """From cron the working directory is not the checkout; the done rule asks its git."""
     folder = finished(root, "x")
     other = tmp_path_factory.mktemp("other")
-    git(other, "init", "-q")
+    git(other, "init", "-q", "-b", "main")
     git(other, "commit", "-q", "--allow-empty", "-m", "another repository")
     monkeypatch.delenv("CLAUDE_PROJECT_DIR")
     monkeypatch.chdir(other)  # its git does not know the verified head

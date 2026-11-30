@@ -67,7 +67,7 @@ def test_a_step_falls_back_when_the_remote_lost_the_parent(
     project: Path, capfd: Out, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
     monkeypatch.delenv("PREPUSH_BASE", raising=False)
-    git(project, "init", "-q", "--bare", "origin.git")
+    git(project, "init", "-q", "-b", "main", "--bare", "origin.git")
     git(project, "remote", "add", "origin", str(project / "origin.git"))
     git(project, "push", "-q", "origin", "main")
     git(project, "checkout", "-qb", "parent")

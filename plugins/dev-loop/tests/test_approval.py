@@ -118,7 +118,7 @@ def _git(*args: str, cwd: Path) -> None:
 def _repo(tmp_path: Path) -> Path:
     main = tmp_path / "main"
     main.mkdir()
-    _git("init", "-q", cwd=main)
+    _git("init", "-q", "-b", "main", cwd=main)
     _git("commit", "-q", "--allow-empty", "-m", "x", cwd=main)
     return main
 

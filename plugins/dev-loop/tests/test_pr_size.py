@@ -19,7 +19,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A clone on the change's branch, its remote's trunk holding a 50-line cap."""
     root = tmp_path / "work"
     root.mkdir()
-    git(tmp_path, "init", "-q", "--bare", "origin.git")
+    git(tmp_path, "init", "-q", "-b", "main", "--bare", "origin.git")
     git(root, "init", "-q", "-b", "trunk")
     git(root, "config", "user.email", "noreply@example.invalid")
     git(root, "config", "user.name", "t")
