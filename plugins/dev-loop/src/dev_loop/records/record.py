@@ -232,12 +232,16 @@ def missing(folder: Path, part: str | None = None, root: Path | None = None) -> 
 def stale(head: str, root: Path | None = None) -> bool:
     """True when code changed since `head`, or git cannot say; the changes folder is none.
 
+    Nor is an area guide changed only in its do-not-repeat block (`dl lesson`; guide_scope.py).
     `root` is the checkout to ask; unstated, the project the command runs in.
     """
+    from .guide_scope import source  # noqa: PLC0415 - it imports review_rules, which imports us
+
     root = root or project_root()
     skip = f":(exclude){changes_dir(root).relative_to(root).as_posix()}"
-    argv = ["git", "diff", "--quiet", head, "HEAD", "--", ".", skip]
-    return subprocess.run(argv, cwd=root, capture_output=True, check=False).returncode != 0
+    argv = ["git", "diff", "--name-only", "-z", head, "HEAD", "--", ".", skip]
+    done = subprocess.run(argv, cwd=root, capture_output=True, text=True, check=False)
+    return done.returncode != 0 or bool(source(root, head, done.stdout.split("\0")[:-1]))
 
 
 def record_lines(path: Path) -> list[str]:

@@ -16,6 +16,7 @@ paths:
   changes: .dev-loop/changes
   archive: .dev-loop/changes/archive
   frozen: []
+managers: []           # names allowed to give tasks and start workers: a list, e.g. [lead]
 # rules:
 #   generator: null    # a shell command that writes the guides' Do-not-repeat blocks instead
 #   check: null        # with a generator: the command that checks the blocks are current

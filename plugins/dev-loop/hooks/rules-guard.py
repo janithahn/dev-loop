@@ -1,7 +1,13 @@
 """PreToolUse hook: the rules the plugin states in prose, enforced.
 
-1. A headless run (DEV_LOOP_ROLE set, or permission_mode bypassPermissions) never starts a
-   background command: nobody is there to wait for its notification.
+1. A headless run never starts a background command: nobody is there to wait for its
+   notification. Headless is a dev-loop worker (DEV_LOOP_ROLE set) or `claude -p` and the Agent
+   SDK (CLAUDE_CODE_ENTRYPOINT sdk-cli, sdk-ts, sdk-py); an interactive session never is, whatever
+   its permission mode. The reader judges the command words (not heredoc bodies, comments or
+   quoted strings); a command whose words cannot be read (an unclosed quote) is refused there.
+   A raw scan backs it: a lone `&` outside quotes the reader did not explain is refused too, so
+   a bitwise `&` or one in a heredoc body is refused headless (DECISIONS D17). A process
+   substitution and `coproc` are refused; under `eval` or `bash -c` no quote hides an `&` (D19).
 2. A subagent (the event has an agent_id) never edits Claude Code's settings files, by an edit
    tool or by a Bash command that writes one; the path is compared in lower case.
 3. Records are written by the record writer: no edit of a change's records.jsonl, and no edit
@@ -38,24 +44,46 @@ CI_ONLY = "this command runs in CI only (gates.ci_only): run the tests for what 
 APPROVE = "approving a distilled skill is the owner's step, in their own terminal"
 APPROVING = re.compile(r"(?:^|[\s/])(?:dl|dev_loop)(?:\s+-\S+)*\s+records\s+approve\b")
 ENDS = ";|&()\n"  # the shell operators that end one simple command
+HEADLESS = {"sdk-cli", "sdk-ts", "sdk-py"}  # CLAUDE_CODE_ENTRYPOINT of `claude -p` and the SDKs
+COPROC = re.compile(r"(?:^|[\s;&|(){}`\"'])coproc(?=[\s;&|(){}\"']|$)")  # a word, quotes too (K3)
+SUBSTITUTION = re.compile(r"[<>]\(")  # a process substitution runs in the background (K3)
+# A text bash reads again (`eval`, a shell's `-c`): its single quotes hide nothing (K3). `eval`
+# only as a command word; a `c` anywhere in a shell's single-dash cluster is `-c` (L3)
+RE_READ = re.compile(r"(?:^|(?<=[\s;&|(]))eval(?=\s|$)"
+                     r"|(?<![\w.-])(?:bash|sh|zsh|dash)\s(?:[^;&|\n]*\s)?-[a-z]*c[a-z]*(?![\w-])")
 WAIVER = re.compile(r"\**Size waiver:")  # the size cap's own opening, bold form included
 
 
+def headless() -> bool:
+    """True in a dev-loop worker or a `claude -p` / SDK run; never in an interactive session."""
+    entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT")
+    return bool(os.environ.get("DEV_LOOP_ROLE")) or entry in HEADLESS
+
+
 def deny_background(event: dict[str, Any], call: dict[str, Any]) -> str:
-    if not (os.environ.get("DEV_LOOP_ROLE") or event.get("permission_mode") == "bypassPermissions"):
+    if not headless():
         return ""
     said = "a headless run never starts a background command: run it in the foreground"
     tool, command = event.get("tool_name"), str(call.get("command", ""))
     if tool in {"Bash", "PowerShell", "Agent", "Task"} and call.get("run_in_background") is True:
         return said
-    if tool != "Bash" or not re.search(r"&|nohup|setsid|disown", command):  # else no parse
-        return ""
+    if tool != "Bash" or not re.search(r"&|nohup|setsid|disown|coproc|[<>]\(", command):
+        return ""  # else no parse
+    if COPROC.search(command) or SUBSTITUTION.search(command):  # no `&` (J2, K3), read raw
+        return said
     try:
-        return said if shell().backgrounds(command) else ""
-    except ValueError as error:  # an unclosed quote: not read, the call stands
-        name = type(error).__name__
-        print(f"rules-guard: {name}, background not checked", file=sys.stderr)  # noqa: T201
+        if shell().backgrounds(command):
+            return said
+    except ValueError as error:  # an unclosed quote: headless, a command not read is refused
+        return (f"a headless run cannot read this command ({error}), so its background check "
+                "cannot be made: close the quote or run it in the foreground")
+    if (at := shell().lone_ampersand(command, not RE_READ.search(command))) is None:  # K3
         return ""
+    line = command.count("\n", 0, at) + 1
+    col = at - command.rfind("\n", 0, at)
+    return (f"background check: a lone & at {line}:{col} could not be placed; run it in the "
+            'foreground, write a literal & as "and" or inside single quotes on one line (before '
+            "any other quoting in the command), or use the Write tool for file contents")
 
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")  # this hook's own plugin code

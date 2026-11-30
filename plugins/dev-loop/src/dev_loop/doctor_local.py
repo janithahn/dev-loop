@@ -12,6 +12,7 @@ from dev_loop.init import IMPORT, POINTER, RULES, git
 Row = tuple[str, bool, str]
 GITHOOKS_FIX = "git config core.hooksPath .githooks"
 STEPS_FIX = "add a command under verify.steps in dev-loop.yaml"
+SIZE_FIX = "set size.production in dev-loop.yaml to the globs of the hand-written code"
 
 
 def _plugin_root() -> Path:
@@ -87,3 +88,11 @@ def _steps_row(loaded: config.Loaded) -> Row:
         return ("verify steps", False, detail)
     noun = "step" if len(named) == 1 else "steps"
     return ("verify steps", True, f"{len(named)} {noun}: {', '.join(named)}")
+
+
+def _size_row(loaded: config.Loaded) -> Row:
+    """Red when size.production is empty: the size cap counts no line, so it is off."""
+    globs = loaded.get("size.production")
+    if not globs:
+        return ("size cap", False, "size cap off: size.production is empty")
+    return ("size cap", True, f"counts {', '.join(globs)}")

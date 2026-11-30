@@ -1,5 +1,8 @@
 """The tasks.md tools: `dl tasklist parse <change>` and `dl tasklist set <change> <id> <status>`.
 
+`set <change> <id> blocked <reason>` also writes a `- Blocked: <reason>` line under the Status
+line (parse gives it as `blocked`); any other status drops that line and takes no reason.
+
 Reads the block form (`### T<n>: title`; `T6b` is a task too; then `- Status:`, `- Kind:`,
 `- Depends:`, `- Files:`).
 parse prints JSON [{id,title,status,kind,depends,files,wave}]; the wave comes from Depends and from a file two tasks share, and a
@@ -23,7 +26,7 @@ STATUSES = ("todo", "doing", "done", "blocked")
 HEAD = re.compile(r"^### (T\d+[a-z]*): (.*?)\s*$")
 BAD_HEAD = re.compile(r"^###\s+T\S*:")  # a task heading of any other id form
 PART = re.compile(r"^## Part (\S+)")
-FIELD = re.compile(r"^- (Status|Kind|Depends|Files):[ \t]*(.*?)\s*$")
+FIELD = re.compile(r"^- (Status|Kind|Depends|Files|Blocked):[ \t]*(.*?)\s*$")
 
 
 def _path(change: str) -> Path:
@@ -106,7 +109,8 @@ def _in_cycle(task: dict, pending: list[dict]) -> bool:
     return False
 
 
-def set_status(text: str, task_id: str, status: str) -> str:
+def set_status(text: str, task_id: str, status: str, reason: str = "") -> str:
+    """Set the task's Status line; a `- Blocked:` line below it holds a blocked task's reason."""
     lines = text.splitlines(keepends=True)
     start = next((i for i, ln in enumerate(lines) if (h := HEAD.match(ln)) and h[1] == task_id), None)
     if start is None:
@@ -117,7 +121,10 @@ def set_status(text: str, task_id: str, status: str) -> str:
             break
         if re.match(r"- Status:", lines[i]):
             ending = lines[i][len(lines[i].rstrip("\r\n")) :]
-            lines[i] = f"- Status: {status}{ending}"
+            lines[i] = f"- Status: {status}{ending or (chr(10) if reason else '')}"  # last line
+            while i + 1 < len(lines) and lines[i + 1].startswith("- Blocked:"):
+                del lines[i + 1]
+            lines[i + 1:i + 1] = [f"- Blocked: {reason}{ending or chr(10)}"] if reason else []
             return "".join(lines)
     msg = f"{task_id} has no Status line"
     raise ValueError(msg)
@@ -183,7 +190,11 @@ def main(argv: list[str]) -> int:
             add_waves(tasks)
             print(json.dumps(tasks))
             return 0
-        if len(argv) == 4 and argv[0] == "set":
+        if len(argv) >= 4 and argv[0] == "set":
+            reason = " ".join(argv[4:]).strip()
+            if reason and argv[3] != "blocked":
+                msg = f"a reason is only for blocked, not {argv[3]!r}"
+                raise ValueError(msg)
             if argv[3] not in STATUSES:
                 msg = f"unknown status {argv[3]!r}; one of {', '.join(STATUSES)}"
                 raise ValueError(msg)
@@ -196,7 +207,7 @@ def main(argv: list[str]) -> int:
                        "name each by id with how the design handles it (plan step 3)")
                 raise ValueError(msg)
             text = path.read_text(encoding="utf-8")
-            new = set_status(text, argv[2], argv[3])
+            new = set_status(text, argv[2], argv[3], reason)
             if argv[3] == "done":
                 _require_commit(project_root(), parse_blocks(text), argv[2])
             path.write_text(new, encoding="utf-8", newline="")
@@ -204,7 +215,8 @@ def main(argv: list[str]) -> int:
     except (ValueError, OSError) as error:
         print(f"dl tasklist: {error}", file=sys.stderr)
         return 2
-    print("usage: dl tasklist parse <change> | set <change> <id> <status>", file=sys.stderr)
+    print("usage: dl tasklist parse <change> | set <change> <id> <status> [<reason> if blocked]",
+          file=sys.stderr)
     return 2
 
 

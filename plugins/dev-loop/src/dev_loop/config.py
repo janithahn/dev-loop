@@ -18,7 +18,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from itertools import takewhile
 from pathlib import Path
@@ -73,6 +73,7 @@ class Loaded:
     sources: dict[str, str]
     error: str | None = None
     warning: str | None = None
+    emails: dict[str, str] = field(default_factory=dict)  # a `managers` mapping's name -> email
 
     def get(self, dotted: str) -> Any:  # noqa: ANN401 - a parsed YAML value
         """Return the value at a dotted key; KeyError naming it when there is none."""
@@ -132,6 +133,11 @@ def load(root: Path) -> Loaded:
         project, warning = upgraded(project)
         merged = merge(defaults, project)
         validate(merged)
+        held = project.get("managers")
+        emails = {str(name): (about or {}).get("email", "") for name, about in held.items()
+                  } if isinstance(held, dict) else {}
+        for values in (merged, project) if "managers" in project else ():  # one internal form:
+            values["managers"] = list(values["managers"])  # a mapping's names; emails beside
     except VersionError as error:
         return loaded(defaults, {}, str(error))
     except yaml.YAMLError as error:
@@ -141,7 +147,7 @@ def load(root: Path) -> Loaded:
         return loaded(defaults, {}, f"{PROJECT}: bad YAML{where}: {problem}")
     except (OSError, ValueError, TypeError) as error:
         return loaded(defaults, {}, f"{PROJECT}: {type(error).__name__}: {error}")
-    return loaded(merged, project, None, warning)
+    return replace(loaded(merged, project, None, warning), emails=emails)
 
 
 def required(root: Path) -> Loaded:

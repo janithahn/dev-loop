@@ -85,8 +85,11 @@ def main(argv: list[str]) -> int:
     try:
         refreshed = review_rules.generate(root)
         if refreshed is None:
-            names = review_rules.write(root, written["files"].split())
+            files = written["files"].split()
+            names = review_rules.write(root, files)
             print(chr(10).join(f"wrote {n}" for n in names))
+            for path in review_rules.uncovered(root, files):  # C6: never another area's guide
+                print(f"no area guide covers {path}: no guide written")
             refreshed = 0
     except ValueError as error:
         print(f"dl records rules: {error}", file=sys.stderr)

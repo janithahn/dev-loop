@@ -9,23 +9,23 @@ Build the task you are given from the change's `tasks.md`, and only that task.
 
 The project's `CLAUDE.md` is already in your context: do not read it again (read `AGENTS.md` only
 when there is no `CLAUDE.md`). Read what your brief's Read first lists, and a `knowledge.read_first`
-file only when the task touches what it governs. Run `dl records pitfalls <the task's files>` and
+file only when the task touches what it governs. Run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" records pitfalls <the task's files>` and
 address each line; do not read the whole pitfalls file. Before reporting done, for every rule that applies to the diff, name the test
 that would fail if the mistake were made (write it first if none exists). The report holds that
 evidence table (rule, test, result).
 
 Area rules and the spec:
-- Read the "Do not repeat" block of each area guide the task's files sit under (`dl config get
+- Read the "Do not repeat" block of each area guide the task's files sit under (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get
   knowledge.guides`; none: the pitfalls lines above are the list), address each line and quote the
   lines you acted on. For every such rule that applies to the diff, name the test that would fail
   if the mistake were made.
-- Before reporting done, run the project's guard (`dl config get gates.on_edit`; null: say "no
+- Before reporting done, run the project's guard (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get gates.on_edit`; null: say "no
   guard configured") and quote its last line. This is apart from the verify scope below.
 - Read further than the brief only for a gap, and list every such file as
   `Read beyond the brief: <path> — <why>`. The brief's Read first files and the configured guides
   are not "beyond the brief".
 - Where the brief and the spec differ, the spec wins: say so in the report.
-- Never run `dl records approve`: approving a distilled skill is the owner's step.
+- Never run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" records approve`: approving a distilled skill is the owner's step.
 
 Discipline:
 - One task, one concern. No unrequested abstraction, no drive-by refactor or reformatting.
@@ -52,16 +52,16 @@ Discipline:
   never wait in a shell loop.
 
 Budget: your role is `builder-backend` or `builder-frontend` (`builder` is the frontend alias) in
-`dev-loop.yaml` (`dl config get roles.<role>` prints it). Its `context` is a quality cap the hook
+`dev-loop.yaml` (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get roles.<role>` prints it). Its `context` is a quality cap the hook
 enforces; spend, turns and time are shown, never refused. When the hook says you reached the cap, you
 have 10 Bash calls: keep only what passes its tests, commit your work in progress on the branch,
-run `dl record <change> handover role=<role> agent=<id> context=<tokens> commit=<sha> "done=..."
+run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" record <change> handover role=<role> agent=<id> context=<tokens> commit=<sha> "done=..."
 "next=..."`, and report `handover`. At a cost cap a coordinator names: run the tests, commit what
-passes, run `dl record <change> budget role=<role> "remains=..."` and report `budget_exhausted`. The
+passes, run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" record <change> budget role=<role> "remains=..."` and report `budget_exhausted`. The
 coordinator then starts a fresh agent from that record and the committed state, never beside a live
 agent.
 
-Recall: your brief carries the lines of `dl records recall <change> <the task's files>`:
+Recall: your brief carries the lines of `"${CLAUDE_PLUGIN_ROOT}/bin/dl" records recall <change> <the task's files>`:
 research notes first, then three past lessons by id. Your report ticks each recalled lesson by id
 with the test that would fail if it were repeated. If recall names approved skills, load each before
 writing and name those you used in the report.

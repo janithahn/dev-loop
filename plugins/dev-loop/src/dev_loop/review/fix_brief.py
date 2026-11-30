@@ -4,7 +4,9 @@
 
 Stdin is the thread list; each named thread must be a finding (a `crid:` footer). The reviewer's
 context (`dl review context` of the finding files) is written under the git dir and listed in
-Read first; Decisions holds the proposal's limits, Done when the spec bullets naming those files.
+Read first; Decisions holds the proposal's guardrails, Out of scope its out-of-scope items (a
+wrapped item joined whole), Done when the spec bullets naming those files and, per thread, a new
+failing test for a source file or the corrected text for a doc, record or report.
 Exit 2 on bad input or a thread that is not a finding, 1 on a refused config or git failing.
 """
 
@@ -27,8 +29,11 @@ silent_stdin = partial(cli.silent_stdin, 120)  # longer than the host listing (u
 
 FOOTER = re.compile(r"`crid:[0-9a-f]+`\s*$")
 SEVERITY = re.compile(r"\s*\*\*(blocker|major|minor)\*\*")
-LIMITS = re.compile(r"#{1,6}\s.*(out of scope|guardrail)", re.IGNORECASE)
-RULES = """- One new test function per thread, on the input it names; red first.
+SCOPE = re.compile(r"#{1,6}\s.*out of scope", re.IGNORECASE)
+GUARDS = re.compile(r"#{1,6}\s.*guardrail", re.IGNORECASE)
+ITEM = re.compile(r"[-*]\s+(.*)")
+TEXT_FILES = {".md", ".markdown", ".rst", ".txt", ".adoc", ".jsonl"}  # docs, reports, records
+RULES = """- One new test function per thread on a source file, on the input it names; red first.
 - Tests are only added: never weaken, skip or delete one.
 - Change only what the finding needs.
 - Every rule in the context file in Read first holds for the fix."""
@@ -76,21 +81,31 @@ def goal(threads: list[dict], cut: list[str]) -> str:
     return "\n".join(lines)
 
 
-def limits(proposal: Path) -> str:
-    """Return the `- ` bullets under the proposal's out-of-scope or guardrail headings."""
-    found, inside = [], False
+def items(proposal: Path, heading: re.Pattern[str]) -> list[str]:
+    """Return the list items under the proposal's headings `heading` matches, each joined whole."""
+    found: list[str] = []
+    inside = False
     text = proposal.read_text(encoding="utf-8") if proposal.is_file() else ""
     for line in text.splitlines():
         if line.startswith("#"):
-            inside = bool(LIMITS.match(line))
-        elif inside and line.startswith("- "):
-            found.append(line)
-    return "\n".join([*found, "- A guardrail is never undone to silence a finding."])
+            inside = bool(heading.match(line))
+        elif inside and (item := ITEM.match(line)):
+            found.append(item[1])
+        elif inside and found and line[:1] in (" ", "\t") and line.strip():
+            found[-1] += " " + line.strip()  # a wrapped item's next line
+    return [f"- {' '.join(item.split())}" for item in found]
 
 
-def done_when(threads: list[dict], files: list[str], spec: Path) -> str:
-    lines = [f"- Thread {t['id']}: its new test fails before the fix and passes after."
-             for t in threads]
+def proof(thread: dict, changes: str) -> str:
+    """The Done-when line for one thread: a new failing test only for a source file."""
+    path = where(thread)[0]
+    if path and (Path(path).suffix.lower() in TEXT_FILES or Path(path).is_relative_to(changes)):
+        return f"- Thread {thread['id']}: show the corrected text."
+    return f"- Thread {thread['id']}: its new test fails before the fix and passes after."
+
+
+def done_when(threads: list[dict], files: list[str], spec: Path, changes: str) -> str:
+    lines = [proof(t, changes) for t in threads]
     text = spec.read_text(encoding="utf-8") if spec.is_file() else ""
     tails = {"/".join(parts[i:]) for parts in (f.split("/") for f in files)
              for i in range(len(parts))}  # a path names its file from any of its suffixes
@@ -119,11 +134,16 @@ def brief(root: Path, change: str, threads: list[dict]) -> str:
     read = [f"- {name}" for name in files[:keep]]
     read.append(f"- {saved}: the review's standard and governance for these files; the next "
                 "round judges the fix by it.")
+    guards = [*items(folder / "proposal.md", GUARDS),
+              "- A guardrail is never undone to silence a finding."]
     text = {"goal": goal(threads, files[keep:]), "read first": "\n".join(read),
-            "decisions": limits(folder / "proposal.md"), "rules": RULES,
-            "done when": done_when(threads, files, folder / "spec.md")}
+            "decisions": "\n".join(guards),
+            "out of scope": "\n".join(items(folder / "proposal.md", SCOPE)) or "none",
+            "rules": RULES,
+            "done when": done_when(threads, files, folder / "spec.md", get("paths.changes"))}
     heads = list(get("briefs.sections"))
-    heads += [h for h in ("Decisions", "Rules") if h.lower() not in {x.lower() for x in heads}]
+    heads += [h for h in ("Decisions", "Out of scope", "Rules")
+              if h.lower() not in {x.lower() for x in heads}]
     out = [f"Change: {change}\n"] if get("briefs.change_line") else []
     out += [f"## {head}\n{text.get(head.lower(), 'none')}\n" for head in heads]
     return "\n".join(out)

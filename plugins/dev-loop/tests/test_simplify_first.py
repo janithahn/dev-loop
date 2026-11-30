@@ -11,6 +11,7 @@ from test_pr import Fake, fake  # noqa: F401 - fake is the fixture
 
 from dev_loop import pr
 from dev_loop.records import record
+from test_dl_calls import plain
 
 PLUGIN = Path(__file__).resolve().parents[1]
 Err = pytest.CaptureFixture[str]
@@ -22,7 +23,7 @@ def folder(root: Path) -> Path:
 
 def drop_simplifier(root: Path) -> None:
     path = folder(root) / "records.jsonl"
-    rows = [x for x in path.read_text(encoding="utf-8").splitlines()
+    rows = [x for x in plain(path).splitlines()
             if json.loads(x)["kind"] != "simplifier"]
     path.write_text("".join(f"{x}\n" for x in rows), encoding="utf-8")
 
@@ -71,7 +72,7 @@ def test_an_open_pr_is_never_refused_for_it(fake: Fake, tmp_path: Path) -> None:
 
 
 def text(relative: str) -> str:
-    return (PLUGIN / relative).read_text(encoding="utf-8")
+    return plain(PLUGIN / relative)
 
 
 def test_the_build_simplifies_then_verifies_before_its_report() -> None:

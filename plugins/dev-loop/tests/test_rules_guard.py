@@ -35,10 +35,10 @@ def test_a_background_call_is_denied_for_a_headless_role(tool: str) -> None:
     assert "background" in done.stderr
 
 
-def test_a_background_call_is_denied_in_bypass_permissions_mode() -> None:
+def test_a_background_call_is_denied_in_a_headless_bypass_permissions_run() -> None:
     event = {"tool_name": "Bash", "permission_mode": "bypassPermissions",
              "tool_input": {"command": "sleep 9", "run_in_background": True}}
-    assert run(event).returncode == 2
+    assert run(event, CLAUDE_CODE_ENTRYPOINT="sdk-cli").returncode == 2
 
 
 def test_an_interactive_background_command_is_allowed() -> None:
@@ -73,7 +73,7 @@ def test_a_shell_background_command_is_denied_for_a_headless_role(command: str) 
 
 
 @pytest.mark.parametrize("command", [
-    "make a && make b", "echo 'a && b'", 'echo "run & wait"', "make 2>&1 | tail", "make &> out.txt",
+    "make a && make b", "echo 'a && b'", "make 2>&1 | tail", "make &> out.txt",  # one moved: D18
     "echo nohup", "grep -r setsid .",
 ])
 def test_a_command_that_only_quotes_or_chains_is_allowed_for_a_headless_role(command: str) -> None:
@@ -81,11 +81,13 @@ def test_a_command_that_only_quotes_or_chains_is_allowed_for_a_headless_role(com
     assert run(event, DEV_LOOP_ROLE="builder").returncode == 0
 
 
-def test_an_unparsable_headless_command_fails_open_and_loud() -> None:
+def test_an_unparsable_headless_command_is_refused() -> None:
+    """0.4.25 F5 removes the fail-open this pinned: headless, a command not read is refused."""
     event = {"tool_name": "Bash", "tool_input": {"command": "echo 'unclosed &"}}
     done = run(event, DEV_LOOP_ROLE="builder")
-    logged = "rules-guard: ValueError, background not checked" + chr(10)
-    assert (done.returncode, done.stderr) == (0, logged)
+    assert done.returncode == 2, done
+    (line,) = done.stderr.splitlines()
+    assert line.startswith("rules-guard: a headless run cannot read this command"), line
 
 
 def test_a_foreground_call_is_allowed_for_a_headless_role() -> None:

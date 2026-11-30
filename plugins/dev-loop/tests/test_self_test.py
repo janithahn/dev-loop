@@ -41,6 +41,8 @@ def installed(tmp_path: Path) -> Path:
     for part in ("hooks", "src", "bin"):
         shutil.copytree(PLUGIN / part, copy / part, ignore=shutil.ignore_patterns("__pycache__"))
     (tmp_path / "repo").mkdir()
+    # 0.4.25 B1: hooks run only in a project that uses dev-loop, as the self-test's session does
+    (tmp_path / "repo" / "dev-loop.yaml").write_text("version: 1\n", "utf-8")
     return copy
 
 

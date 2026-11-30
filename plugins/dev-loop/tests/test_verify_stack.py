@@ -38,7 +38,7 @@ def test_a_stacked_part_is_judged_from_its_remembered_parent(tmp_path: Path) -> 
 def test_with_no_remembered_parent_the_integration_branch_rules(tmp_path: Path) -> None:
     folder = stacked(tmp_path, remember=False)
     code, report, records = run(folder)
-    assert code == 1 and records[-1]["result"] == "red"
+    assert code == 1 and records[-1]["result"] == "not_run"  # C3: was "red"; never green
     assert "| coverage | not run: no step covers web/a.ts |" in report
 
 

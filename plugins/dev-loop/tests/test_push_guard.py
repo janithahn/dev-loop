@@ -234,6 +234,26 @@ def test_an_unparsable_segment_is_allowed_and_said_once(project: Path) -> None:
     denied(run(heredoc, project), "main is protected")
 
 
+@pytest.fixture
+def change_worktree(project: Path) -> Path:
+    """v0.4.25 B3: the session starts on main; the change branch is HEAD of its own worktree."""
+    tree = project.parent / "wt-c1"
+    git(project, "worktree", "add", "-q", "-b", "dev-loop/c1", str(tree))
+    return tree
+
+
+@pytest.mark.parametrize("form", ["cd {tree} && git push", "git -C {tree} push",
+                                  "cd {up} && cd wt-c1 && git push"])
+def test_a_lease_push_is_judged_where_git_runs(
+        project: Path, change_worktree: Path, form: str) -> None:
+    head = form.format(tree=change_worktree, up=change_worktree.parent)
+    allowed(run(f"{head} --force-with-lease origin dev-loop/c1", project, cwd=project))
+    denied(run(f"{head} --force-with-lease origin dev-loop/other", project, cwd=project),
+           "dev-loop/other is not dev-loop/c1")
+    denied(run("git push --force-with-lease origin dev-loop/c1", project, cwd=project),
+           "dev-loop/c1 is not main")  # with no cd, the session's own folder still decides
+
+
 def test_the_file_is_neutral() -> None:
     assert check([GUARD, GUARD.parent / "push_guard" / "pr_rules.py",
                   GUARD.parent / "push_guard" / "shell_words.py", Path(__file__)]) == []

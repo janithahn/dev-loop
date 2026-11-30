@@ -76,3 +76,10 @@ def _fresh_packages_cache() -> None:
     from dev_loop.records import review_pitfalls
 
     review_pitfalls._packages.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _interactive_entrypoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests run as an interactive session unless one sets CLAUDE_CODE_ENTRYPOINT itself: a
+    runner inside `claude -p` (sdk-cli) would make every hook judge the run headless (0.4.25 B2)."""
+    monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)

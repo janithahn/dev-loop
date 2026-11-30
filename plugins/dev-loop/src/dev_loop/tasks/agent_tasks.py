@@ -47,7 +47,9 @@ def tag() -> str:
 
 
 def managers() -> list[str]:
-    return [str(name).lower() for name in _values().get("managers")]
+    """Each manager's name and, from a `managers` mapping, email: a host identity is either."""
+    found = _values()
+    return [str(name).lower() for name in [*found.get("managers"), *found.emails.values()] if name]
 
 
 def cache_path() -> Path:

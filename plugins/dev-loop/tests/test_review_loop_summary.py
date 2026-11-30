@@ -7,12 +7,13 @@ approval. The skill's "When the loop ends" section must post it closed, through 
 from __future__ import annotations
 
 from pathlib import Path
+from test_dl_calls import plain
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "review" / "SKILL.md"
 
 
 def loop_end_section() -> str:
-    text = SKILL.read_text(encoding="utf-8")
+    text = plain(SKILL)
     start = text.index("## When the loop ends")
     end = text.find("\n## ", start + 1)
     return text[start : end if end != -1 else len(text)]

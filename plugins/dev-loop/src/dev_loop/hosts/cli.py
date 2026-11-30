@@ -15,8 +15,20 @@ from typing import Any
 from dev_loop.config import load, project_root
 from dev_loop.hosts import HostError, adapter, review_run
 
+
+def _pushed_head(host: ModuleType, pr: object) -> str:
+    """The PR's current head on the host; '' when it cannot be read."""
+    try:
+        return str(host.pr_get(pr)["lastMergeSourceCommit"]["commitId"])
+    except (HostError, KeyError, TypeError):
+        return ""
+
+
 def _set_status(host: ModuleType, a: dict[str, Any]) -> Any:  # noqa: ANN401
-    """Set the status; on a hosted PR, a records-only push since the reviewed sha gets it."""
+    """Set the status; on a hosted PR, a records-only push since the reviewed sha gets it.
+
+    Only a pushed one: HEAD replaces the reviewed sha when it is the PR's head on the host
+    (v0.4.25 D3), never an unpushed local commit."""
     sha, said = a["sha"], a["description"]
     root = project_root()
     hosted = not hasattr(host, "folder_of") and re.fullmatch(r"[0-9a-f]{7,40}", sha)
@@ -29,7 +41,8 @@ def _set_status(host: ModuleType, a: dict[str, Any]) -> Any:  # noqa: ANN401
         head = git("rev-parse", "HEAD").stdout.strip()
         if head and not head.startswith(sha) and git(
                 "diff", "--quiet", sha, "HEAD", "--", ".",
-                f":(exclude){load(root).get('paths.changes')}").returncode == 0:
+                f":(exclude){load(root).get('paths.changes')}").returncode == 0 \
+                and a.get("pr") is not None and _pushed_head(host, a["pr"]) == head:
             sha, said = head, f"{said} (reviewed {a['sha'][:12]}; records only since)"
     return host.set_status(sha, a["state"], said, a.get("pr"))
 

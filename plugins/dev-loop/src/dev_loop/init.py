@@ -10,9 +10,11 @@ changes) and points at it from AGENTS.md (canonical for every harness: the proje
 plain pointer line) and CLAUDE.md (`@AGENTS.md` plus the import); each is created from its
 template when missing, else given only the line it lacks. Every written file has its
 `{{placeholders}}` filled, with the project named from the repository (the origin's repo, else
-the main worktree's folder) and a neutral default where no answer is known. Copies the host's
+the main worktree's folder) and a neutral default where no answer is known; dev-loop.yaml's
+size.production holds the source folders found (init_size.py). Copies the host's
 CI template (Azure steps, or the GitHub workflow to .github/workflows) and the knowledge
-templates that are missing. Never overwrites a file it did not write, never touches an existing
+templates that are missing, and the LF rules for the change records to .gitattributes
+(init_attributes.py). Never overwrites a file it did not write, never touches an existing
 settings key but its own two.
 """
 
@@ -27,7 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import config
+from . import config, init_attributes, init_size
 from .config import PROJECT, project_root
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -145,8 +147,9 @@ def config_text(root: Path, host: str | None) -> str:
     remote = remotes[0] if "origin" not in remotes and len(remotes) == 1 else "origin"
     for key, value in {**origin(root, host, remote), "remote": remote}.items():
         text = re.sub(rf"^(  {key}:) \S+", rf"\1 {value}", text, flags=re.MULTILINE)
-    return re.sub(r"^(  integration:) \S+", rf"\1 {integration(root, remote)}", text,
+    text = re.sub(r"^(  integration:) \S+", rf"\1 {integration(root, remote)}", text,
                   flags=re.MULTILINE)
+    return text + init_size.section(root)
 
 
 def merge_settings(root: Path) -> bool:
@@ -267,6 +270,7 @@ def init(root: Path, host: str | None = None) -> list[str]:
     if write_new(root / RULES, (TEMPLATES / "RULES.md").read_text(encoding="utf-8")):
         changed.append(RULES)
     changed += import_rules(root, project)
+    changed += [init_attributes.NAME] if init_attributes.line_endings(root) else []
     changed += copy_ci(root, host)
     changed += copy_missing(TEMPLATES / "knowledge", root, lambda text: fill(text, project))
     return changed

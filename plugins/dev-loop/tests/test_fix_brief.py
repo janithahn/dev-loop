@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 from dev_loop.review import fix_brief, run
+from test_dl_calls import plain
 
 PLUGIN = Path(__file__).resolve().parents[1]
 SPEC = """# Spec
@@ -104,7 +105,10 @@ def test_one_major_gives_a_brief_the_contract_passes(root: Path, monkeypatch, ca
     assert "- Thread 7: its new test fails before the fix and passes after." in done
     assert "the widget in a.py rounds half up" in done and "every row" not in done
     decisions = section(out, "Decisions")
-    assert "- the export format stays as it is" in decisions and "not a decision" not in decisions
+    # v0.4.25 D4: Out of scope has its own heading (this pinned it under Decisions)
+    scope = section(out, "Out of scope")
+    assert "- the export format stays as it is" in scope and "not a decision" not in scope
+    assert "export format" not in decisions and "not a decision" not in decisions
     assert "- A guardrail is never undone to silence a finding." in decisions
     assert section(out, "Rules").strip()
 
@@ -149,7 +153,7 @@ def test_a_section_the_tool_has_no_text_for_says_none(root: Path, monkeypatch, c
 
 
 def test_the_review_skill_dispatches_the_brief_and_has_stop_points() -> None:
-    text = (PLUGIN / "skills/review/SKILL.md").read_text(encoding="utf-8")
+    text = plain(PLUGIN / "skills/review/SKILL.md")
     assert "dl review fix-brief" in text
     assert sum(line.startswith("Stop point:") for line in text.splitlines()) >= 2
 

@@ -27,5 +27,12 @@ def test_plan_commits_its_files() -> None:
     assert "<change>: plan" in text("agents/planner.md")
 
 
+def test_the_forked_plan_reads_its_change_from_arguments_else_its_worktree() -> None:
+    plan = " ".join(text("skills/plan/SKILL.md").split())
+    assert "Arguments: $ARGUMENTS" in plan  # substituted on its own line, never lost in prose
+    assert "after a leading `/dev-loop:plan` or `dev-loop:plan` word" in plan
+    assert "`git branch --show-current`" in plan and "branches.change_prefix" in plan
+
+
 def test_flow_text_is_neutral() -> None:
     assert test_neutral.check([PLUGIN / f for f in FILES]) == []

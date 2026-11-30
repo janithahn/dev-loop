@@ -354,6 +354,17 @@ if [ -n "$REVIEW_BASE" ]; then
   ROUND_NOTE="This is a FOLLOW-UP round: the diff holds only the commits since $REVIEW_BASE, the fixes for earlier findings (the whole PR was reviewed before). For each earlier blocker or major listed after the diff whose file is in this diff, confirm it is fixed and file it again if not; then look for anything the fixes broke. Do not re-review code the diff does not change."
   echo "[follow-up round since $REVIEW_BASE: $(wc -l < "$EARLIER") earlier blocker/major finding(s) passed to the reviewer]"
 fi
+# Fast track (the integration branch's review.fast_track) allows one recheck of the fixes: a
+# follow-up round there may only re-file an earlier finding (its crid has a thread), file a
+# spec-line-failed major, or file a new blocker or major whose `class` is in review.fast_track_fix.
+# Anything else it files is dropped below, said in one line (v0.4.25 D2).
+RECHECK=0; FT_CLASSES='[]'
+if [ -n "$REVIEW_BASE" ] && [ "$(bash "$DL" records fast-track 2>/dev/null)" = true ]; then
+  RECHECK=1
+  FT_CLASSES="$(bash "$DL" config get review.fast_track_fix 2>/dev/null | jq -Rsc 'split("\n") | map(select(length > 0))')"
+  ROUND_NOTE="$ROUND_NOTE FAST-TRACK RECHECK: this is the one recheck round fast track allows. Re-file an earlier blocker or major that is not fixed; file a NEW finding only when it is a blocker or major of class $(jq -r 'join(", ")' <<<"$FT_CLASSES"), with a \"class\" field naming it. File no minor and no other new finding."
+  echo "[fast-track recheck: new findings outside $(jq -r 'join(", ")' <<<"$FT_CLASSES") are dropped]"
+fi
 
 MODEL="${REVIEW_MODEL:-$(jq -r '.model // ""' <<<"$REVIEW_CFG")}"   # printed for `models`
 [ "$RUNNER" != claude ] || MODEL="${MODEL:-$(jq -r .model <<<"$REVIEWER")}"  # null: roles.reviewer
@@ -462,14 +473,31 @@ except Exception as e:
 # A persistent failure still ends as {} → the caller fails the build.
 # A result is valid only if it meets the output contract (review_verdict.py check: the schema, and
 # one tick per spec line sent); its errors go to the log. Exit 1 = the pass failed.
-review_pass() {  # $1 = diff file ; $2 = extra instruction ; $3 = spec lines to tick → echoes cleaned JSON
-  local out i=1 d
+# A line ticked failed with no major naming it is never a fault: `repair` synthesises the major
+# from the line (one log line). Any other fault is fed back to the retry; the last attempt's
+# faults stay in $WORK/faults_<pass>.txt for the round's FAIL line.
+repair_verdict() {  # $1 = spec lines ticked; stdin = cleaned JSON → the JSON, gaps filled
+  [ "$1" -gt 0 ] || { cat; return; }
+  # A line outside the PR's hunks of its spec.md is off the diff: its major goes PR-level.
+  git -C "$ROOT" diff "$REMOTE/$TARGET_BRANCH...HEAD" -- "${specs[@]}" > "$WORK/spec_diff.txt" 2>/dev/null \
+    || git -C "$ROOT" diff "$REMOTE/$TARGET_BRANCH" -- "${specs[@]}" > "$WORK/spec_diff.txt" 2>/dev/null
+  (cd "$ROOT" && "$PY" "$VERDICT" repair --diff "$WORK/spec_diff.txt" ${specs[@]+"${specs[@]}"})
+}
+review_pass() {  # $1 = diff file ; $2 = extra instruction ; $3 = spec lines ; $4 = pass name → JSON
+  local out i=1 d ask="$2" faults="$WORK/faults_$4.txt"
   while :; do
-    out="$(run_pass "$1" "$2" "$3" | clean_json)"
-    printf '%s' "$out" | "$PY" "$VERDICT" check "$3" && { printf '%s' "$out"; return 0; }
+    out="$(run_pass "$1" "$ask" "$3" | clean_json)"
+    # No reply at all ({}: a rate limit, a timeout, an error) is no contract break: no faults.
+    if [ "$out" = "{}" ]; then : > "$faults"; echo "  review pass $4: no reply (rate limit / timeout / error)" >&2
+    else
+      out="$(printf '%s' "$out" | repair_verdict "$3")"
+      printf '%s' "$out" | "$PY" "$VERDICT" check "$3" 2>"$faults" && { : > "$faults"; printf '%s' "$out"; return 0; }
+      cat "$faults" >&2
+    fi
     [ "$i" -ge "$PASS_MAX_ATTEMPTS" ] && { printf '%s' "$out"; return 1; }
     d="$(echo "$PASS_BACKOFF" | cut -d' ' -f"$i")"; [ -z "$d" ] && d=15
     echo "  review pass attempt $i/$PASS_MAX_ATTEMPTS returned no valid result; retrying in ${d}s" >&2
+    ask="$2"; [ -s "$faults" ] && ask="$2 Your previous reply broke the output contract: $(sed 's/^ *schema: //' "$faults" | paste -sd';' - | cut -c1-600). Return the corrected JSON object."
     sleep "$d"; i=$((i+1))
   done
 }
@@ -537,16 +565,16 @@ echo "[diff: $tfiles files, $tlines lines | excluded $exfiles non-code | reviewi
 [ "$exfiles" -gt 0 ] && echo "  excluded (non-code, not reviewed): $(paste -sd', ' "$WORK/excluded.txt" | cut -c1-500)" >&2
 
 # --- one review over the whole (capped) code diff: Pass A [review] + Pass B [design] ---
-findings='[]'; A='{}'; review_ok=1; okA=0
+findings='[]'; A='{}'; review_ok=1; okA=0; match_failed=0
 if [ -s "$RDIFF" ]; then
   echo "Pass A — complete standards review..."
   tick=""; [ "$SPEC_N" -gt 0 ] && tick=" Tick each of the $SPEC_N done-when lines listed after the diff in \"spec\", as the output contract says."
   # A follow-up diff holds only the fixes: the ticks are judged on the PR head, never on the fixes
   # alone, or a line proved outside them would read as failed each round.
   [ "$SPEC_N" -gt 0 ] && [ -n "$REVIEW_BASE" ] && tick="$tick In this follow-up round judge each line against the files at HEAD (Read them), not only the fixes in the diff."
-  A="$(review_pass "$RDIFF" "Conduct the complete, thorough review across all standards + engineering dimensions.$tick" "$SPEC_N")" && okA=1
+  A="$(review_pass "$RDIFF" "Conduct the complete, thorough review across all standards + engineering dimensions.$tick" "$SPEC_N" A)" && okA=1
   echo "Pass B — design soundness..."
-  B="$(review_pass "$RDIFF" 'Focus ONLY on design + implementation correctness: does this fit the architecture, respect every invariant/contract, handle real edge cases + failure modes, and is it the RIGHT design (not just code that looks correct)? Tag each message with a leading "[design] ".' 0)" && okB=1 || okB=0
+  B="$(review_pass "$RDIFF" 'Focus ONLY on design + implementation correctness: does this fit the architecture, respect every invariant/contract, handle real edge cases + failure modes, and is it the RIGHT design (not just code that looks correct)? Tag each message with a leading "[design] ".' 0 B)" && okB=1 || okB=0
   echo "  [pass A cleaned=${#A}c | pass B cleaned=${#B}c]"
   # A pass SUCCEEDED only if it returned an object that meets the contract (review_pass),
   # not the {} clean_json emits on an errored/empty call (429, credit exhaustion,
@@ -561,9 +589,22 @@ if [ -s "$RDIFF" ]; then
   if [ "$okA" = 1 ] && [ "$okB" = 1 ] && [ "$seenA" != "0" ] && [ "$seenB" != "0" ]; then review_ok=1
   else review_ok=0; echo "  WARN: review incomplete (okA=$okA okB=$okB files_seenA=$seenA files_seenB=$seenB) — a pass failed or the diff didn't reach the model; auto-resolve disabled this run." >&2; fi
   # Only a pass that met the contract posts its findings: an off-schema reply posts nothing.
-  fa='[]'; [ "$okA" = 1 ] && fa="$(printf '%s' "$A" | jq -c '.findings')"
-  fb='[]'; [ "$okB" = 1 ] && fb="$(printf '%s' "$B" | jq -c '.findings')"
-  findings="$(jq -cn --argjson a "$fa" --argjson b "$fb" '($a | map(.message = "[review] " + .message)) + $b')"
+  # A pass that ran and whose findings cannot be read (jq failed, empty, null) loses them: the
+  # round is incomplete, the same for both passes (J4).
+  pass_findings() {  # $1 = the pass's reply, $2 = its name → its findings array, or return 1
+    local out; out="$(printf '%s' "$1" | jq -c '.findings')" && [ -n "$out" ] && [ "$out" != null ] \
+      && printf '%s' "$out" && return 0
+    echo "  WARN: pass $2's findings could not be read (jq failed or empty) — the round is incomplete." >&2
+    return 1
+  }
+  fa='[]'; [ "$okA" = 1 ] && { fa="$(pass_findings "$A" A)" || { fa='[]'; review_ok=0; match_failed=1; }; }
+  fb='[]'; [ "$okB" = 1 ] && { fb="$(pass_findings "$B" B)" || { fb='[]'; review_ok=0; match_failed=1; }; }
+  # Large JSON goes to jq through a file, never argv (E2BIG on a long PR). A failed merge loses
+  # findings, so the round is incomplete (I3).
+  printf '%s' "$fa" > "$WORK/fa.json"; printf '%s' "$fb" > "$WORK/fb.json"
+  findings="$(jq -cn --slurpfile a "$WORK/fa.json" --slurpfile b "$WORK/fb.json" \
+    '($a[0] | map(.message = "[review] " + .message)) + $b[0]')" \
+    || { findings='[]'; review_ok=0; match_failed=1; echo "  WARN: the findings could not be merged (jq failed) — the round is incomplete." >&2; }
 else
   echo "No reviewable code changes (all changes excluded as non-code)."
 fi
@@ -592,16 +633,24 @@ crid_of() {  # $1=file  $2=line  $3=rule
 # Status-check the read: a failed one (bad credential, outage) must NOT be treated
 # as "no existing threads" — that would duplicate every comment AND let stale
 # threads be (wrongly) auto-resolved. On failure: ado_ok=0 → dedup/resolve off.
-if existing="$(pr_body '{pr:$pr}' | host threads)"; then ado_ok=1; else ado_ok=0; echo "  WARN: the threads read failed — dedup + auto-resolve disabled this run (comments may duplicate)." >&2; fi
+# An empty body is a failed read too: a PR with no threads is `[]` from the host, never nothing.
+if existing="$(pr_body '{pr:$pr}' | host threads)" && [ -n "${existing//[[:space:]]/}" ]; then ado_ok=1; else ado_ok=0; echo "  WARN: the threads read failed — dedup + auto-resolve disabled this run (comments may duplicate)." >&2; fi
 mine="$(printf '%s' "$existing" | jq -c '
-  [ .[]?
+  if type != "array" then error("threads: not an array") else . end
+  | [ .[]?
     | select((.comments[0].content // "") | test("`crid:[0-9a-z]+`[[:space:]]*$"))
     | { crid: ((.comments[0].content) | capture("`crid:(?<c>[0-9a-z]+)`[[:space:]]*$").c), id: .id, status: (.status // "active"),
         file: ((.threadContext.filePath // "") | ltrimstr("/")),
+        line: (.threadContext.rightFileStart.line // 1),
+        sev: ((.comments[0].content | capture("\\*\\*(?<s>blocker|major|minor)\\*\\*").s) // ""),
         # auto = WE resolved this thread (our ✅ marker present). Distinguishes a
         # Claude auto-resolve (reopen on regression) from a HUMAN dismissal (leave alone).
-        auto: ([.comments[]?.content // ""] | any(test("No longer flagged by Claude"))) } ]' 2>/dev/null || echo '[]')"
+        auto: ([.comments[]?.content // ""] | any(test("No longer flagged by Claude"))) } ]' 2>/dev/null)" \
+  || { mine='[]'; [ "$ado_ok" = 1 ] && echo "  WARN: the threads read did not parse — dedup + auto-resolve disabled this run (comments may duplicate)." >&2; ado_ok=0; }
 [ -z "$mine" ] && mine='[]'
+MINE="$WORK/mine.json"; printf '%s' "$mine" > "$MINE"   # the threads reach jq by file, never argv
+# A recheck with no threads read cannot tell an earlier finding from a new one: keep every finding.
+FILTER=$RECHECK; [ "$RECHECK" = 1 ] && [ "$ado_ok" = 0 ] && { FILTER=0; echo "  fast-track recheck filter OFF: the threads read failed, every finding kept" >&2; }
 crid_status() { printf '%s' "$mine" | jq -r --arg c "$1" 'first(.[] | select(.crid==$c) | .status) // "absent"'; }
 crid_tid()    { printf '%s' "$mine" | jq -r --arg c "$1" 'first(.[] | select(.crid==$c) | .id) // empty'; }   # first match (summary thread)
 crid_tids()   { printf '%s' "$mine" | jq -r --arg c "$1" '.[] | select(.crid==$c) | .id'; }   # ALL threads for this crid
@@ -622,7 +671,7 @@ post_new()    { local c; c="$(redact "$3")"; host_write thread-post <<<"$(pr_bod
                   --argjson l "${2:-1}" --arg c "$c" '{pr:$pr,file:$f,line:$l,text:$c}')"; }
 set_status()  { host_write thread-status <<<"$(pr_body --arg t "$1" --arg s "$2" '{pr:$pr,thread:$t,status:$s}')"; }
 add_comment() { local c; c="$(redact "$2")"; host_write thread-reply <<<"$(pr_body --arg t "$1" --arg c "$c" '{pr:$pr,thread:$t,text:$c}')"; }
-edit_comment(){ local c; c="$(redact "$2")"; host_write thread-edit <<<"$(pr_body --arg t "$1" --arg c "$c" '{pr:$pr,thread:$t,text:$c}')"; }   # the thread's root
+edit_comment(){ redact "$2" > "$WORK/edit.txt"; host_write thread-edit <<<"$(pr_body --arg t "$1" --rawfile c "$WORK/edit.txt" '{pr:$pr,thread:$t,text:$c}')"; }   # the root; the summary's text by file
 
 # --- post / dedup / re-flag findings ---
 # Two keys, decoupled on purpose:
@@ -631,32 +680,108 @@ edit_comment(){ local c; c="$(redact "$2")"; host_write thread-edit <<<"$(pr_bod
 #                              the SAME line (e.g. a [review] + a [design] finding)
 #                              both post, while still collapsing the same finding
 #                              emitted by both passes.
-posted=0; reactivated=0; newcrids=""; seen=""
-while read -r f; do
+posted=0; reactivated=0; newcrids=""; seen=""; dropped=0; keepfiles=""
+# A recheck keeps an earlier finding (a thread with its crid), a spec-line failure, or a serious class.
+# The fix commit rewrites the flagged line, so a re-filed blocker/major has a new crid. Two passes,
+# so the result never depends on the findings' order: (1) a finding whose crid names an active
+# earlier thread claims it; (2) every other blocker/major whose crid is unknown claims the nearest
+# UNCLAIMED active earlier blocker/major in its file within 5 lines, same severity first (its crid
+# taken, so the thread stays open). Then one that claimed none in a file that still has an
+# unclaimed earlier thread is kept, and that file's earlier threads stay open this round. When in
+# doubt, keep. A spec-line-failed finding takes no part in pass 2 or the keep rule: spec lines do
+# not move with code fixes, so it claims only its exact crid. Ties break by crid, text, then the
+# whole finding (J5).
+# Each finding gets .crid, .claim (a thread's crid or null) and .kept; highest severity first
+# (then file, line, text), so a within-run duplicate keeps the most severe.
+MATCH='def rank: if .severity == "blocker" then 0 elif .severity == "major" then 1 else 2 end;
+  def serious: .sev == "blocker" or .sev == "major";
+  def code: .rule != "spec-line-failed";
+  $m[0] as $mine | . as $all | ($mine | map(select(.status == "active"))) as $act
+  | ([.[].crid] | map(select(. as $c | $act | any(.crid == $c)))) as $one
+  | [to_entries[] | .key as $i | .value | select(rank < 2 and $filter == 1 and code
+      and (.crid as $c | $mine | any(.crid == $c) | not)) as $f
+     | $act[] | select(serious and .file == $f.file and (.crid as $c | $one | any(. == $c) | not)
+      and ((.line - $f.ln) | fabs) <= 5)
+     | {i: $i, c: .crid,
+        k: [(.sev != $f.severity), ((.line - $f.ln) | fabs), $f.file, $f.ln, .line, $f.crid, $f.message,
+           ($f | tojson)]}]
+  | (sort_by(.k) | reduce .[] as $p ({f: {}, t: {}};
+      if .f[$p.i | tostring] or .t[$p.c] then . else .f[$p.i | tostring] = $p.c | .t[$p.c] = true end)) as $two
+  | ($one + ($two.t | keys)) as $taken
+  | [$all | to_entries[] | .key as $i | .value | .claim = $two.f[$i | tostring]
+     | .kept = ($filter == 1 and rank < 2 and code and .claim == null
+         and (.crid as $c | $mine | any(.crid == $c) | not)
+         and (.file as $f | $act | any(serious and .file == $f and (.crid as $c | $taken | any(. == $c) | not))))]
+  | sort_by(rank, .file, .ln, .message, .rule, .crid, tojson)'
+with_crids() {  # stdin = the findings → each with .ln (a numeric line) and .crid
+  jq -c '.[]' | while read -r f; do
+    [ -z "$f" ] && continue
+    local file line rule id v   # the three fields from ONE checked jq call, NUL-separated (L1)
+    printf '%s' "$f" | jq -j '([0] | implode) as $z | [.file, (.line // 1), (.rule // "general")]
+      | map(tostring | gsub($z; "") + $z) | add' > "$WORK/crid-in" \
+      && mapfile -d '' -t v < "$WORK/crid-in" && [ "${#v[@]}" = 3 ] || exit 1
+    file=${v[0]} line=${v[1]} rule=${v[2]}
+    case "$line" in ''|*[!0-9]*) line=1 ;; esac     # sanitize to a numeric line
+    id="$(crid_of "$file" "$line" "$rule")" && [ -n "$id" ] || exit 1   # the loop is a subshell
+    printf '%s' "$f" | jq -c --argjson l "$line" --arg c "$id" '.ln = $l | .crid = $c' || exit 1
+  done | jq -sc --slurpfile m "$MINE" --argjson filter "$FILTER" "$MATCH"
+}
+recheck_keeps() {  # $1 = finding JSON ; $2 = crid → 0 keep, 1 drop, 2 the check failed (K1)
+  local status rc; status="$(crid_status "$2")" || return 2
+  [ "$status" != absent ] && return 0
+  printf '%s' "$1" | jq -e --argjson c "$FT_CLASSES" \
+    '.rule == "spec-line-failed" or (.severity != "minor" and ((.class // "") as $k | $c | any(. == $k)))' >/dev/null
+  rc=$?; [ "$rc" -le 1 ] && return "$rc"; return 2
+}
+fail_round() {  # $1 = the step that failed → the round is incomplete, nothing is resolved (K1)
+  review_ok=0; match_failed=1; echo "  WARN: $1 (jq failed) — the round is incomplete; auto-resolve disabled." >&2
+}
+# A failed match is never "no findings": the round is incomplete, nothing is resolved (I3).
+matched="$(printf '%s' "$findings" | with_crids)" && [ -n "$matched" ] \
+  || { matched='[]'; review_ok=0; match_failed=1; echo "  WARN: the findings could not be matched to the threads (jq failed) — the round is incomplete; auto-resolve disabled." >&2; }
+# The findings go to a file first, the step checked: a process substitution's failure is never seen
+# (K1). Each finding's fields come from ONE checked jq call, NUL-separated; an empty crid fails.
+ROWS="$WORK/rows.jsonl"
+printf '%s' "$matched" | jq -c '.[]' > "$ROWS" || { : > "$ROWS"; fail_round "the matched findings could not be listed"; }
+while IFS= read -r f; do
   [ -z "$f" ] && continue
-  file=$(printf '%s' "$f" | jq -r '.file'); line=$(printf '%s' "$f" | jq -r '.line // 1')
-  sev=$(printf '%s' "$f" | jq -r '.severity'); msg=$(printf '%s' "$f" | jq -r '.message')
-  rule=$(printf '%s' "$f" | jq -r '.rule // "general"')
-  case "$line" in ''|*[!0-9]*) line=1 ;; esac     # sanitize to a numeric line
-  crid="$(crid_of "$file" "$line" "$rule")"; wkey="$crid"
+  printf '%s' "$f" | jq -j '[.file, .ln, .severity, .message, (.claim // .crid), (.claim // ""), .kept,
+      (.pr_level // false)] | map(tostring | gsub("\u0000"; "") + "\u0000") | add' > "$WORK/fields" \
+    && mapfile -d '' -t v < "$WORK/fields" && [ "${#v[@]}" = 8 ] && [ -n "${v[4]}" ] && [ "${v[4]}" != null ] \
+    || { fail_round "a finding's fields could not be read"; continue; }
+  file=${v[0]} line=${v[1]} sev=${v[2]} msg=${v[3]} crid=${v[4]} early=${v[5]}
+  [ "${v[6]}" = true ] && early=kept && keepfiles="$keepfiles"$'\n'"$file"
+  wkey="$crid"
+  if [ "$FILTER" = 1 ] && [ -z "$early" ]; then
+    recheck_keeps "$f" "$crid"; case $? in
+      1) dropped=$((dropped+1)); continue ;;
+      2) fail_round "the fast-track keep check failed" ;;   # when in doubt, keep
+    esac
+  fi
   case " $seen " in *" $wkey "*) continue ;; esac   # one thread per crid per run; the findings come highest severity first
   seen="$seen $wkey"
   case " $newcrids " in *" $crid "*) ;; *) newcrids="$newcrids $crid" ;; esac   # track bare crid once (resolve key)
   content="$(emoji "$sev") **$sev** — $msg"$'\n\n'"\`crid:$crid\`"
-  case "$(crid_status "$crid")" in
+  [ "${v[7]}" = true ] && file=""  # off the PR's diff
+  status="$(crid_status "$crid")" || { fail_round "a thread's status could not be read"; continue; }
+  case "$status" in
     active)  : ;;                                  # open → skip (no duplicate)
     absent)  post_new "$file" "$line" "$content" && posted=$((posted+1)) ;;
     fixed)   # resolved — reopen ONLY if WE resolved it (genuine regression).
              # A human-set 'fixed' (no ✅ marker) is a dismissal → leave alone.
              # Reopen EVERY thread sharing this crid (two same-line findings post
              # two threads under one crid; first() would leave a sibling closed).
-             if [ "$(crid_auto "$crid")" = "true" ]; then
-               for tid in $(crid_tids "$crid"); do set_status "$tid" active; add_comment "$tid" "↩ Re-flagged by Claude (regressed)."; done
+             auto="$(crid_auto "$crid")" && tids="$(crid_tids "$crid")" \
+               || { fail_round "a resolved thread could not be read"; continue; }
+             if [ "$auto" = "true" ]; then
+               for tid in $tids; do set_status "$tid" active; add_comment "$tid" "↩ Re-flagged by Claude (regressed)."; done
                reactivated=$((reactivated+1))
              fi ;;
     *)       : ;;                                  # wontFix/byDesign/closed = human dismissal → respect, never re-comment
   esac
-done < <(printf '%s' "$findings" | jq -c 'sort_by(if .severity=="blocker" then 0 elif .severity=="major" then 1 else 2 end) | .[]')
+done < "$ROWS"
+
+[ "$dropped" -gt 0 ] && echo "  fast-track recheck: dropped $dropped finding(s) that are neither earlier nor of class $(jq -r 'join(", ")' <<<"$FT_CLASSES")" >&2
 
 # --- auto-resolve: our still-active threads whose finding disappeared this run ---
 # Three gates, all required, or we'd falsely mark real findings "fixed":
@@ -665,24 +790,34 @@ done < <(printf '%s' "$findings" | jq -c 'sort_by(if .severity=="blocker" then 0
 #   per-file  — only files reviewed THIS run (exclusions/cap leave others alone; in a follow-up
 #               round, only the files the fixes touched: an unreviewed thread is never resolved)
 resolved=0
+ACTIVE="$WORK/active.txt"   # by file and checked, as the findings list above (K1)
+printf '%s' "$mine" | jq -r '.[] | select(.status=="active") | "\(.crid) \(.id) \(.file)"' > "$ACTIVE" \
+  || fail_round "the active threads could not be listed"
 if [ "$review_ok" = 1 ] && [ "${ado_ok:-1}" = 1 ]; then
   while read -r c tid file; do
     { [ -z "$c" ] || [ "$c" = "summary" ] || [ "$c" = "skip" ]; } && continue   # our own status threads
     grep -Fxq "$file" "$REVIEWED" || continue    # file not reviewed this run → leave the thread alone
+    grep -Fxq -- "$file" <<<"$keepfiles" && continue   # a kept finding there may be its re-file
     case " $newcrids " in *" $c "*) : ;; *) set_status "$tid" fixed && resolved=$((resolved+1)); add_comment "$tid" "✅ No longer flagged by Claude — resolved." ;; esac
-  done < <(printf '%s' "$mine" | jq -r '.[] | select(.status=="active") | "\(.crid) \(.id) \(.file)"')
+  done < "$ACTIVE"
 else
   echo "  auto-resolve SKIPPED (review_ok=$review_ok ado_ok=${ado_ok:-?}) — existing findings left untouched to avoid a false resolve." >&2
 fi
 
 # --- single status summary (one thread, keyed crid:summary), edited in place ---
-total=$(printf '%s' "$findings" | jq 'length')
+total=$(( $(printf '%s' "$findings" | jq 'length') - dropped ))
 rfiles=$(wc -l <"$REVIEWED"); ufiles=$(wc -l <"$UNREVIEWED")
 sumA=$(printf '%s' "$A" | jq -r '.summary // empty' 2>/dev/null)
 cov="Reviewed $rfiles/$tfiles files. Excluded $exfiles non-code."
 [ -n "$REVIEW_BASE" ] && cov="Follow-up round: the fixes since \`${REVIEW_BASE:0:12}\`. $cov"
+[ "$FILTER" = 1 ] && cov="Fast-track recheck ($dropped finding(s) outside its classes dropped). $cov"
+[ "$RECHECK" = 1 ] && [ "$FILTER" = 0 ] && cov="Fast-track recheck filter OFF: the threads read failed, so every finding was kept. $cov"
 [ -n "$sumA" ] && cov="$cov $sumA"
+# The fields a refused verdict broke, by pass: the round's FAIL line names them (never a bare exit 1).
+faults="$(for p in A B; do [ -s "$WORK/faults_$p.txt" ] && sed "s/^ *schema: /pass $p: /" "$WORK/faults_$p.txt"; done | paste -sd';' - | cut -c1-400)"
+[ "$match_failed" = 1 ] && cov="$cov ⚠️ The findings could not be matched to the threads (jq failed)."
 [ "$review_ok" = 0 ] && cov="$cov ⚠️ A review pass failed (rate-limit / error) — results are INCOMPLETE and existing findings were left untouched (not auto-resolved). Re-run."
+[ -n "$faults" ] && cov="$cov Verdict refused twice: $faults"
 if [ "$ufiles" -gt 0 ]; then
   ulist=$(paste -sd', ' "$UNREVIEWED" | cut -c1-500)
   cov="$cov ⚠️ $ufiles file(s) exceeded the ${REVIEW_LINE_CAP}-line cap and were NOT reviewed — split the PR, exclude generated files, or raise REVIEW_LINE_CAP: $ulist"
@@ -701,7 +836,8 @@ stid="$(printf '%s' "$mine" | jq -r 'last(.[] | select(.crid=="summary") | .id) 
 failures_before=$HOST_WRITE_FAILURES
 if [ -n "$stid" ] && edit_comment "$stid" "$summary"; then :; else
   HOST_WRITE_FAILURES=$failures_before
-  sid="$(host thread-post <<<"$(pr_body --arg c "$summary" '{pr:$pr,text:$c}')" | jq -r '.id // empty')"
+  printf '%s' "$summary" > "$WORK/summary.txt"   # one ticked line per spec line: by file, not argv
+  sid="$(host thread-post <<<"$(pr_body --rawfile c "$WORK/summary.txt" '{pr:$pr,text:$c}')" | jq -r '.id // empty')"
   if [ -n "$sid" ]; then set_status "$sid" closed; else HOST_WRITE_FAILURES=$((HOST_WRITE_FAILURES+1)); fi
 fi
 
@@ -724,7 +860,9 @@ fi
 # INCOMPLETE — a failed pass, an over-cap PR or an unread spec — so a partial review never
 # shows a false green. A clean review stays green.
 if [ "$review_ok" = 0 ]; then
-  echo "FAIL: review incomplete — a pass returned no valid result (rate-limit / error). Re-run." >&2
+  [ -n "$faults" ] && echo "FAIL: review incomplete — the verdict broke the output contract twice: $faults. Re-run." >&2
+  [ "$match_failed" = 1 ] && echo "FAIL: review incomplete — the findings could not be matched (jq failed); nothing was resolved. Re-run." >&2
+  [ -z "$faults" ] && [ "$match_failed" = 0 ] && echo "FAIL: review incomplete — a pass returned no valid result (rate-limit / error). Re-run." >&2
   exit 1
 fi
 if [ "$ufiles" -gt 0 ]; then

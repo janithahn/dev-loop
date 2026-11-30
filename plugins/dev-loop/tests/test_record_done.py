@@ -17,6 +17,7 @@ from dev_loop import status
 from dev_loop import status
 from dev_loop.records import record, review_records, round_guard
 from test_record import DONE, LESSON, METRICS, ROUND, finished, make, migrate, put
+from test_dl_calls import plain
 
 
 def test_done_rule(root: Path) -> None:
@@ -314,7 +315,7 @@ def test_done_takes_the_change_first_too(root: Path, capsys: pytest.CaptureFixtu
 
 def test_the_done_skill_names_the_change() -> None:
     skill = Path(__file__).resolve().parents[1] / "skills/done/SKILL.md"
-    assert "dl record done <change> part=<a>" in skill.read_text(encoding="utf-8")
+    assert "dl record done <change> part=<a>" in plain(skill)
 
 
 DEBT = {"pr": "7", "thread": "71", "file": "a.py", "severity": "major", "finding": "f", "why": "w"}

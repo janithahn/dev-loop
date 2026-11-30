@@ -4,28 +4,39 @@
 # venv/Scripts/python.exe), never a bare python3, which may be another Python with no PyYAML.
 # Before then, one stderr line (the build failed: the marker's reason; else not built yet), and
 # the hook runs on $DL_PYTHON, python3 or python: each guard decides what it can check without it.
-# Each candidate is proven to run (`-S -c ''`) before it is used: a Windows Store `python3` alias
-# is found on PATH but exits 9009, which Claude Code reads as a non-blocking error.
+# The ready venv's interpreter is trusted as it is (one Python start per hook call); each fallback
+# candidate is proven to run (`-S -c ''`) before it is used: a Windows Store `python3` alias is
+# found on PATH but exits 9009, which Claude Code reads as a non-blocking error.
 # DL_GUARD names a law guard (hooks.json sets it): with no Python that runs, it answers as
 # DECISIONS.md D3 says, exit 2 to refuse or 0 loud, never an exit Claude Code lets through quietly.
+# A law guard's ready venv runs without exec, so one that cannot start answers the same way.
 data="${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/dev-loop-dev-loop}"
 venv="$data/venv"
 guard="${DL_GUARD:-}"
 unset DL_GUARD
 runs() { [ -n "$1" ] && command -v "$1" >/dev/null 2>&1 && "$1" -S -c '' >/dev/null 2>&1; }
-if [ -f "$venv/.ready" ]; then
-  for py in "$venv/bin/python" "$venv/Scripts/python.exe"; do
-    [ -x "$py" ] && runs "$py" && exec "$py" "$@"
-  done
-fi
+for py in "$venv/bin/python" "$venv/Scripts/python.exe"; do
+  [ -f "$venv/.ready" ] && [ -x "$py" ] || continue
+  [ -z "$guard" ] && exec "$py" "$@"  # trusted: the bootstrap wrote .ready after it ran
+  # A law guard keeps the event and runs the venv without exec: an interpreter that cannot start
+  # (a Windows venv whose base Python went: exit 101/103) refuses below, never passes quietly.
+  event="$(cat)"
+  printf '%s' "$event" | "$py" "$@"
+  code=$?
+  { [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; } && exit "$code"
+  why="the plugin venv's Python exited $code; run dl doctor (or rerun bin/dl-bootstrap)"
+  break
+done
 root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-if [ -f "$data/venv.failed" ]; then
+if [ -n "${code:-}" ]; then
+  fix="$why"
+elif [ -f "$data/venv.failed" ]; then
   why="the plugin environment failed to build: $(head -n 1 "$data/venv.failed"); run dl doctor"
 else
   why="the plugin environment is not built yet; run $root/bin/dl-bootstrap"
 fi
 for py in "${DL_PYTHON:-python3}" python; do
-  runs "$py" && { echo "dl: $why" >&2; exec "$py" "$@"; }
+  [ -z "${code:-}" ] && runs "$py" && { echo "dl: $why" >&2; exec "$py" "$@"; }
 done
 [ -z "$guard" ] && {
   echo "dl: $why" >&2
@@ -33,8 +44,8 @@ done
   exit 127
 }
 # A law guard with no Python: refuse where D3 says, else let the call through loud.
-fix="no Python runs; run dl doctor (or rerun bin/dl-bootstrap)"
-event="$(cat)"
+fix="${fix:-no Python runs; run dl doctor (or rerun bin/dl-bootstrap)}"
+[ -n "${code:-}" ] || event="$(cat)"
 case "$guard" in
   rules-guard) printf '%s' "$event" | grep -qE 'records\.j|proposal\.m' && refuse=1 ;;
   context-gate) printf '%s' "$event" | grep -qE '"agent_id": *"[^"]' && refuse=1 ;;

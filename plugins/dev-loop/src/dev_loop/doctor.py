@@ -27,6 +27,7 @@ from pathlib import Path
 from dev_loop import agent_models, config, doctor_hooks
 from dev_loop.doctor_local import (  # noqa: F401  # re-exported: tests call them here
     GITHOOKS_FIX,
+    SIZE_FIX,
     STEPS_FIX,
     _guides_row,
     _hooks_row,
@@ -34,6 +35,7 @@ from dev_loop.doctor_local import (  # noqa: F401  # re-exported: tests call the
     _plugin_root,
     _plugin_version,
     _rules_row,
+    _size_row,
     _steps_row,
     _version_row,
 )
@@ -58,6 +60,7 @@ _FIX = {
     "PyYAML": "pip install pyyaml",
     "githooks": GITHOOKS_FIX,
     "verify steps": STEPS_FIX,
+    "size cap": SIZE_FIX,
     "agent models": "set the role model back, or copy the agent into .claude/agents/ under a bare type and set its model:",
 }
 _ADO_CRED_FIX = (
@@ -230,6 +233,7 @@ def rows(root: Path) -> list[Row]:
         _guides_row(root),
         _hooks_row(root),
         _steps_row(loaded),
+        _size_row(loaded),
         _context_gate_row(),
         *doctor_hooks.rows(_plugin_root()),
         agent_models.row(root, loaded, _plugin_root()),

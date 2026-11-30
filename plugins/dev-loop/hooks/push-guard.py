@@ -9,7 +9,8 @@ a force-with-lease to any branch but the current one (whatever its prefix), and 
 approve, vote, merge or complete (push_guard/pr_rules.py: `az repos pr`, `gh pr`, a write to the
 PR API; `dl land` calls the API from Python, not through the Bash tool, so it is not caught) so the
 rule holds whether or not the agent remembers it. Every simple command of the line is judged
-(push_guard/shell_words.py), inside `$( )`, `bash -c` and behind `sudo` too.
+(push_guard/shell_words.py), inside `$( )`, `bash -c` and behind `sudo` too. A push is judged in
+the folder git runs in: a leading `cd <dir> &&`, then `git -C <dir>`, else the call's cwd.
 
 Protected = `branches.integration` + `branches.release` + `branches.protected`, read through
 `dl config get branches` (the project is CLAUDE_PROJECT_DIR, else git's top level), matched as
@@ -31,7 +32,7 @@ from fnmatch import fnmatchcase
 PLUGIN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN, "hooks", "push_guard"))
 from pr_rules import PR_RULE, decides  # noqa: E402 - the hook's own folder
-from shell_words import ENV, segments, tool  # noqa: E402
+from shell_words import ENV, MOVER, NOT_PLAIN, folder_move, pieces, segments, tool  # noqa: E402
 
 WATCH = re.compile(r"git|husky|pull|\b(az|gh)\b", re.IGNORECASE)  # else: nothing to judge
 VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
@@ -44,6 +45,11 @@ CONFIG_SCOPE = ("--local", "--global", "--system", "--worktree", "--file", "-f",
 CONFIG_VERBS = {"get", "set", "unset", "list", "edit", "rename-section", "remove-section"}
 HOOK_RULE = "changing or skipping git hooks is refused: let the hooks run"
 WAY_OUT = "push a feature branch and open a PR"
+UNKNOWN = "\0unknown"  # a directory the guard cannot read: a `cd "$X"`, `cd -`, a backtick
+UNREAD = ("the directory it runs in cannot be read (the line is not plain: it holds one of "
+          "`# << ( ) { } \\` $( $' |`, a compound keyword, or `;` between the `cd` and the push; "
+          "or the `cd` is not to a literal path): push by name (`git push -u origin <branch>`), "
+          "or run `cd <wt> && git push -u origin HEAD` as its own command")  # L2
 
 
 def git_command(tokens: list[str]) -> tuple[str, list[str], str | None, list[str]] | None:
@@ -104,6 +110,8 @@ def protected(name: str, patterns: list[str]) -> bool:
 
 def current_branch(directory: str | None, cwd: str | None) -> str | None:
     """The checked-out branch of the push's target repository, or None if it cannot be read."""
+    if directory == UNKNOWN:
+        return None
     command = ["git", "-C", directory or ".", "rev-parse", "--abbrev-ref", "HEAD"]
     done = subprocess.run(command, cwd=cwd or None, capture_output=True,  # noqa: S603, S607
                           text=True, check=False)
@@ -141,6 +149,9 @@ def check_push(args: list[str], directory: str | None, cwd: str | None,
     specs = positionals[1:]  # positionals[0] is the remote
     branch = current_branch(directory, cwd)  # a bare push uses the current branch
     names = [branch if (n := destination(spec)) in ("HEAD", "@") else n for spec in specs]
+    if None in (names or [branch]):
+        tail = f"the current branch cannot be read, so its branch cannot be checked; {WAY_OUT}"
+        return f"a bare or HEAD push is refused: {UNREAD if directory == UNKNOWN else tail}"
     for name in names or [branch]:
         if name and protected(name, patterns):
             return f"{name} is protected: {WAY_OUT}"
@@ -212,6 +223,34 @@ def no_verify(sub: str, args: list[str]) -> bool:
     return sub == "commit" and any(re.match(r"-[^-mFCctuS]*n", arg) for arg in args)
 
 
+def unreadable(word: str) -> bool:
+    """True for a directory word the guard cannot resolve: an expansion, a substitution, `-`."""
+    return "$" in word or "`" in word or word == "-"
+
+
+def git_calls(command: str) -> list[tuple[str, list[str], str | None, list[str]]]:
+    """Each git call, its directory the one it runs in: a `cd <dir>` before it, then its `-C`.
+
+    The folder moves only on a piece folder_move reads as an exact `cd`/`pushd` to a literal path
+    (J3); any other piece naming `cd`, `pushd` or `popd` makes it UNKNOWN until an absolute move.
+    On a line that is not plain (K2) every such piece is UNKNOWN; so is a move not followed by `&&`.
+    """
+    here, calls, plain = "", [], not NOT_PLAIN.search(command)
+    if not plain and MOVER.search(command):
+        here = UNKNOWN  # a `cd` in a heredoc, comment, subshell or function: no way back (K2)
+    for piece, after in pieces(command):
+        if (word := folder_move(piece, plain and after == "&&")) is not None:
+            known = here != UNKNOWN or os.path.isabs(word)
+            here = UNKNOWN if word == "`" or not known else os.path.join(here, word)
+        for tokens in segments(piece):
+            if found := git_command(tokens):
+                sub, args, directory, head = found
+                where = os.path.join(here, directory or "") or None
+                unknown = here == UNKNOWN or unreadable(directory or "")
+                calls.append((sub, args, UNKNOWN if unknown else where, head))
+    return calls
+
+
 def inspect(command: str, cwd: str | None) -> str | None:
     """The deny reason for the first offending git call in the command, else None."""
     if not WATCH.search(command):
@@ -221,7 +260,7 @@ def inspect(command: str, cwd: str | None) -> str | None:
         return PR_RULE
     if any(husky_off(tokens) for tokens in parts):
         return HOOK_RULE
-    calls = [found for tokens in parts if (found := git_command(tokens))]
+    calls = git_calls(command)
     for sub, args, _, head in calls:
         if hook_bypass(sub, args, head):
             return HOOK_RULE

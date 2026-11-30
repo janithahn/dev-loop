@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+# Every hook in hooks.json starts here: `sh dl-hook <command> <args>`, the one check that the
+# project uses dev-loop. The project is found as the guards find it: the git top level of the hook's
+# working folder (else that folder) or $CLAUDE_PROJECT_DIR; with dev-loop.yaml in neither, the hook
+# exits 0 at once and says nothing. Both are read, so a guard still acts in a submodule or nested
+# repo of a dev-loop project, and in a worktree made before dev-loop.yaml was committed. Installed
+# at user scope, the plugin's hooks reach every project: they act only where it is used.
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || top="$PWD"
+[ -f "${top:-.}/dev-loop.yaml" ] && exec "$@"
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/dev-loop.yaml" ] && exec "$@"
+exit 0

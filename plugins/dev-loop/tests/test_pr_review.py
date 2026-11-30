@@ -58,8 +58,12 @@ FAKE_DL = """#!/usr/bin/env bash
 [ "$1" = host ] || exec bash "$REAL_DL" "$@"
 verb="$2"; body="$(cat)"
 [ "$3" = --json ] || { echo "dl host: no --json" >&2; exit 2; }
+[ -n "${FAKE_FAIL_THREADS:-}" ] && [ "$verb" = threads ] \\
+  && { echo "dl host threads: HTTP 500" >&2; exit 1; }
 case "$verb" in
-  threads) cat "$FAKE_DIR/threads.json"; exit 0;;
+  threads) [ -n "${FAKE_THREADS_EMPTY:-}" ] && exit 0
+           [ -n "${FAKE_THREADS_BODY:-}" ] && { printf '%s' "$FAKE_THREADS_BODY"; exit 0; }
+           cat "$FAKE_DIR/threads.json"; exit 0;;
   pr-get) cat "$FAKE_DIR/pr.json"; exit 0;;
 esac
 printf '%s\t%s\n' "$verb" "$body" >> "$FAKE_DIR/posted.txt"
@@ -102,6 +106,9 @@ class Case:
     examples_text: str | None = None  # its content; a path with no text = the file is missing
     rules_text: str | None = None  # RULES.md (governance), when a case needs it larger
     target: str | None = None  # a stacked PR: the parent branch, written as targetRefName
+    review_keys: str = ""  # more `review:` keys for the overlay, each line indented two spaces
+    spec_on_target: bool = False  # spec.md already on the target: the PR touches only tasks.md
+    pr_spec: str | None = None  # with spec_on_target: the PR's own edit of spec.md
 
 
 # The project's overlay: every review input named, none at a project-specific place.
@@ -145,6 +152,7 @@ def make_repo(root: Path, case: Case) -> Path:
     git(origin, "init", "-q", "-b", "trunk")
     (origin / "base.txt").write_text("base\n", encoding="utf-8")
     overlay = OVERLAY + (f"  examples: {case.examples_path}\n" if case.examples_path else "")
+    overlay += case.review_keys
     (origin / "dev-loop.yaml").write_text(overlay, encoding="utf-8")
     for path, marker in INPUTS.items():
         (origin / path).parent.mkdir(parents=True, exist_ok=True)
@@ -154,6 +162,9 @@ def make_repo(root: Path, case: Case) -> Path:
         (origin / case.examples_path).write_text(case.examples_text, encoding="utf-8")
     if case.rules_text is not None:
         (origin / "RULES.md").write_text(case.rules_text, encoding="utf-8")
+    if case.spec_on_target and isinstance(case.spec, str):
+        (origin / "work" / "changes" / "demo").mkdir(parents=True)
+        (origin / "work" / "changes" / "demo" / "spec.md").write_text(case.spec, encoding="utf-8")
     git(origin, "add", ".")
     git(origin, "commit", "-q", "-m", "base")
     if case.target:  # a parent branch holding parent.py; the feature is stacked on it
@@ -169,9 +180,11 @@ def make_repo(root: Path, case: Case) -> Path:
         (repo / "pkg" / "b.py").write_text("y = 1\n", encoding="utf-8")
         if case.spec is not None:
             change = repo / "work" / "changes" / "demo"
-            change.mkdir(parents=True)
+            change.mkdir(parents=True, exist_ok=True)
             spec = case.spec.encode() if isinstance(case.spec, str) else case.spec
-            (change / "spec.md").write_bytes(spec)
+            (change / "spec.md").write_bytes(case.pr_spec.encode() if case.pr_spec else spec)
+            if case.spec_on_target:  # the change folder is in the PR; spec.md is unchanged
+                (change / "tasks.md").write_text("# Tasks\n", encoding="utf-8")
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "feature")
         (repo / "a.py").write_bytes(case.fix.encode())
@@ -239,8 +252,12 @@ def check_follow_up_ticks_against_head() -> None:
     assert "files at HEAD" in (fakes / "args_a.txt").read_text("utf-8")  # ticks judged on HEAD
 
 
-def check_failed_tick_without_a_major_fails_the_round() -> None:
-    check_bad_verdict_fails_the_round({**GOOD, "findings": [FINDING]}, "S2 ticked failed")
+def check_failed_tick_without_a_major_gets_a_synthesised_major() -> None:
+    # v0.4.25 D1: this pinned a refused round (the stall); the harness now files the major itself
+    code, err, posted, _ = review({**GOOD, "findings": [FINDING]})
+    assert code == 0, err
+    assert "synthesised a spec-line-failed major for S2" in err
+    assert "S2 ticked failed: AC-2 the second line" in posted and "m. fix." in posted
 
 
 def check_no_spec_is_stated_not_ticked() -> None:
@@ -536,7 +553,7 @@ CHECKS = [
     check_a_refused_round_names_no_reviewed_head, check_ci_merge_ref_is_reviewed, check_empty_diff_fails_the_round,
     check_crid_is_the_footer_only, check_crid_hashes_utf8_bytes, check_unread_spec_is_not_run,
     check_good_verdict_ticks_the_spec, check_no_spec_is_stated_not_ticked,
-    check_follow_up_ticks_against_head, check_failed_tick_without_a_major_fails_the_round,
+    check_follow_up_ticks_against_head, check_failed_tick_without_a_major_gets_a_synthesised_major,
     check_context_comes_from_the_config, check_root_is_found_from_any_folder,
     check_a_prompt_over_400_kb_warns_and_goes_on,
     check_project_examples_are_appended, check_missing_examples_file_is_stated,

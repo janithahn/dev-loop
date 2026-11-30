@@ -41,6 +41,11 @@ def xfail(row: str, symptom: str) -> pytest.MarkDecorator:
     return pytest.mark.xfail(strict=True, reason=f"AT {row}: {symptom}")
 
 
+def slow(row: str, symptom: str) -> pytest.MarkDecorator:
+    """A timing over its bound here but under it on a faster machine: an XPASS is no failure."""
+    return pytest.mark.xfail(strict=False, reason=f"AT {row}: {symptom}")
+
+
 def call(user: Run, cwd: Path, argv: tuple[str, ...], limit: float = LIMIT,
          stdin: str = "") -> tuple[int | None, str]:
     """Run dl with stdin given; the code is None when it is still running at `limit` seconds."""
@@ -238,7 +243,7 @@ def hook_triples() -> set[tuple[str, frozenset[str], str]]:
             matcher = frozenset(filter(None, group.get("matcher", "").split("|")))
             for hook in group["hooks"]:  # one command may run two files: the bootstrap, then
                 for name in re.findall(r"/([\w.-]+)\"", hook["command"]):  # the self-test
-                    if name != "dl-python":  # 0.4.24: the interpreter each Python hook runs on
+                    if name not in {"dl-python", "dl-hook"}:  # the interpreter, the project check
                         out.add((event, matcher, name))
     return out
 
@@ -362,12 +367,12 @@ def many(tmp_path_factory: pytest.TempPathFactory) -> tuple[Run, Path]:
     return user, proj
 
 
-# Strict xfails only where today's CPU is about twice the bound, so the mark never flips by noise.
-# A hook measured near its bound (BORDER: 0.9 to 1.5 times it across runs on hub/main 4efec02) is
-# judged at twice the bound here, a regression guard; the report gives its measured values.
-P1_SLOW = {  # CPU medians measured on hub/main 4efec02
-    "branch-guard.sh": "branch-guard.sh median ~300 ms (dl config get starts Python twice)",
-    "push-guard.py:Bash:git push origin feature": "push-guard.py on a push, median ~290 ms",
+# Non-strict xfails: over the bound on a dev host, under it on a fast CI runner (0.13 s there), so
+# a strict mark failed the run there. A hook measured near its bound (BORDER: 0.9 to 1.5 times it
+# across runs on hub/main 4efec02) is judged at twice the bound here, a regression guard.
+P1_SLOW = {  # CPU medians measured on v0.4.25 (parts A-D merged); the bound there was 0.18 s
+    "branch-guard.sh": "branch-guard.sh median ~306 ms (dl config get, then dl-python)",
+    "push-guard.py:Bash:git push origin feature": "push-guard.py on a push, median ~307 ms",
 }
 # self-test.py (0.4.18) runs six hooks and `dl` side by side once a session: the sum of theirs,
 # about 0.95 of the 1 s bound (CPU median 2.2 s where `import yaml` took 0.117 s, REF 0.05).
@@ -383,7 +388,7 @@ def p1_params(pretool_only: bool) -> list[object]:
         shell = tool_input.get("command") if isinstance(tool_input, dict) else None
         key = f"{name}:{body.get('tool_name')}:{shell}" if shell else name
         why = P1_SLOW.get(key) if pretool_only else None
-        out.append(pytest.param(event, command, body, marks=xfail("P-1", why) if why else (),
+        out.append(pytest.param(event, command, body, marks=slow("P-1", why) if why else (),
                                 id=f"{event}:{key}"))
     return out
 

@@ -1,7 +1,8 @@
 """UserPromptSubmit and PostToolUse(Skill) hook: recall at /dev-loop:plan and /dev-loop:build.
 
 On a typed `/dev-loop:plan <change>` or `/dev-loop:build <change>`, or an agent's Skill call of
-either, hands the model the change's recall (docs/research/ first, then the three most similar
+either (its args read past a leading `/dev-loop:<cmd>` or `dev-loop:<cmd>` word), hands the
+model the change's recall (docs/research/ first, then the three most similar
 past lessons by id) as additionalContext. The project is the nearest folder holding
 `dev-loop.yaml` from the event's cwd upwards, then the change's own worktree, if another checkout holds it; else
 CLAUDE_PROJECT_DIR. The readers come from this hook's own plugin, wherever it is installed.
@@ -17,6 +18,7 @@ import sys
 from pathlib import Path
 
 RUN = re.compile(r"/?dev-loop:(?:plan|build)(?:\s+(.*))?")
+COMMAND = re.compile(r"/?dev-loop:\S+")  # a Skill call's args may open with the command again
 
 
 def recalled(event: dict, change: str) -> str:
@@ -48,7 +50,9 @@ def main() -> None:
     tool = event.get("tool_input") or {}
     text = event.get("prompt") or f"{tool.get('skill', '')} {tool.get('args', '')}"
     run = RUN.fullmatch(text.strip())
-    change = next((w for w in ((run and run[1]) or "").split() if not w.startswith("-")), None)
+    words = ((run and run[1]) or "").split()
+    words = words[1:] if words and COMMAND.fullmatch(words[0]) else words  # args naming the skill
+    change = next((w for w in words if not w.startswith("-")), None)
     if change:
         context = recalled(event, change)
         name = event.get("hook_event_name")

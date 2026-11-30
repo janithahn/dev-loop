@@ -113,7 +113,11 @@ def work(tmp_path: Path, env: dict[str, str]) -> Path:
 def test_the_whole_flow(work: Path, env: dict[str, str]) -> None:
     online = reach(env, work.parent / "origin.git")
     # init: the config from the origin, then the project commits it with its verify step
+    (work / "src").mkdir()  # init finds it: the size cap counts src/*
+    (work / "src" / "__init__.py").write_text("", encoding="utf-8")
     assert dl(work, env, "init").returncode == 0
+    assert yaml.safe_load((work / "dev-loop.yaml").read_text("utf-8"))["size"] == {
+        "production": ["src/*"]}
     config = yaml.safe_load((work / "dev-loop.yaml").read_text(encoding="utf-8"))
     assert {k: config["host"][k] for k in ("org", "project", "repo")} == {
         "org": "acme", "project": "proj", "repo": "repo"}
@@ -122,6 +126,8 @@ def test_the_whole_flow(work: Path, env: dict[str, str]) -> None:
     git(work, "config", "--unset", "core.hooksPath", env=env)  # the githooks have their own tests
     with (work / "dev-loop.yaml").open("a", encoding="utf-8") as file:
         file.write("verify:\n  steps: {unit: 'test -f src/search.py'}\n")
+        # the doctor's disk row reads the host's real disk: a full disk is not this flow's fault
+        file.write("cleanup: {threshold_pct: 100}\n")
     git(work, "add", "-A", env=env)
     git(work, "commit", "-qm", "dev loop", env=env)
     git(work, "push", "-q", "origin", "HEAD:main", env=online)
@@ -153,7 +159,7 @@ def test_the_whole_flow(work: Path, env: dict[str, str]) -> None:
     assert [(t["id"], t["status"]) for t in json.loads(parsed.stdout)] == [("T1", "done")]
 
     # build, size cap, verify
-    (tree / "src").mkdir()
+    (tree / "src").mkdir(exist_ok=True)  # init found it in the main checkout
     (tree / "src" / "search.py").write_text("def search() -> None:\n    pass\n", "utf-8")
     git(tree, "add", "-A", env=env)
     git(tree, "commit", "-qm", "add search", env=env)

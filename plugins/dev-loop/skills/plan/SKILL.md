@@ -9,25 +9,33 @@ background: false
 # /dev-loop:plan `<change>`
 
 This skill runs in a forked `dev-loop:planner` subagent; the caller waits for it. It sees no
-conversation, only `$ARGUMENTS`: the change's name, then any notes for the plan. With no change
-named, stop and return that the input is missing.
+conversation, only its arguments:
+
+Arguments: $ARGUMENTS
+
+The change is the first word of those arguments, after a leading `/dev-loop:plan` or
+`dev-loop:plan` word if there is one; the words after it are notes for the plan. With no arguments,
+the change is the one whose worktree you are in: your branch (`git branch --show-current`) less
+`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get branches.change_prefix`, when
+`<"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get paths.changes>/<that name>/proposal.md` exists.
+With neither, stop and return that no change was named.
 
 Work in the change's worktree (`git worktree list` names it; its branch ends in the change's name).
-The change folder is `<dl config get paths.changes>/<change>/`.
+The change folder is `<"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get paths.changes>/<change>/`.
 
 1. Read `proposal.md`. If it is missing or not approved, stop and return that. Approved means
-   an `approval` record in the change's `records.jsonl`; `dl tasklist set … doing` and `dl pr`
+   an `approval` record in the change's `records.jsonl`; `"${CLAUDE_PLUGIN_ROOT}/bin/dl" tasklist set … doing` and `"${CLAUDE_PLUGIN_ROOT}/bin/dl" pr`
    refuse without one (`not approved: <slug>`).
-2. Read the files `dl config get knowledge.read_first` names, the project's `CLAUDE.md` or
-   `AGENTS.md`, and the pitfalls file (`dl config get knowledge.pitfalls`).
-3. Run `dl records recall <change> <the files you expect to touch>`. It lists the research notes
+2. Read the files `"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get knowledge.read_first` names, the project's `CLAUDE.md` or
+   `AGENTS.md`, and the pitfalls file (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get knowledge.pitfalls`).
+3. Run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" records recall <change> <the files you expect to touch>`. It lists the research notes
    and the three past lessons most like this change, by id. Read what bears on the change.
    The build refuses to start until design.md names every lesson the plan-time recall showed.
 4. Read the code the change touches and measure it (counts, files, callers) before you design.
 5. Write, in the style of the change folders beside it:
    - `spec.md`: numbered requirements, then acceptance criteria. Write acceptance criteria as a
      bullet list under `## Acceptance criteria`, one `- ` line each, naming a command in backticks
-     and its expected output. A table may follow, but `dl review` ticks only bullets;
+     and its expected output. A table may follow, but `"${CLAUDE_PLUGIN_ROOT}/bin/dl" review` ticks only bullets;
    - `design.md`: the approach, each recalled lesson by id with how it is addressed, each pitfall
      class with where it is handled;
    - `tasks.md`: blocks in this form, in waves.
@@ -51,7 +59,7 @@ advise a split from
 size waiver. A split row's tasks sit under `## Part a` and
 `## Part b` headings in `tasks.md`; a part is done on its own. A builder gets only its brief, so the brief carries everything it needs.
 
-Check the plan: `dl tasklist parse <change>` must print every task, with no dependency cycle.
+Check the plan: `"${CLAUDE_PLUGIN_ROOT}/bin/dl" tasklist parse <change>` must print every task, with no dependency cycle.
 
 ## Spec questioning, without a dialogue
 
@@ -75,11 +83,12 @@ is decided: the approval covers it. Plan that answer. If you think it is wrong, 
 stop and return `proposal change needed: <the answer, and why>`. Never record a different answer
 as a decision of your own.
 
-Once `dl tasklist parse` passes, commit the
-change folder's `spec.md design.md tasks.md status.md` by path (`git commit -m "<change>: plan" --
-<those paths>`), nothing else, and stop. Never write product code in this step.
+Once `"${CLAUDE_PLUGIN_ROOT}/bin/dl" tasklist parse` passes, commit the whole
+change folder, so the proposal and every record propose and the approval hook wrote go with the
+plan: `git add -- <change folder>`, then `git commit -m "<change>: plan" -- <change folder>`,
+nothing else, and stop. Never write product code in this step.
 
 ## Return
 
 A short result, not logs: the change; the three files written; the task count by wave; the
-`dl tasklist parse` outcome; each open question with the default taken; or the reason it stopped.
+`"${CLAUDE_PLUGIN_ROOT}/bin/dl" tasklist parse` outcome; each open question with the default taken; or the reason it stopped.

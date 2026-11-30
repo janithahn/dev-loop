@@ -180,6 +180,36 @@ cannot ask a question, so it takes its inputs from its arguments and records any
 | `dl dashboard` | a local page of sessions, agents, spend and context; it serves until stopped, so it blocks |
 | `dl fleet-export [--delivery]` | push the fleet's load and delivery figures as OTLP gauges |
 
+## Records
+
+`dl record <change> <kind> key=value …` (and `dl lesson`, `dl incident`) is the one writer. Each
+record is a line in the change's `records.jsonl` and the line below in a Markdown file of the
+change's folder. A host project whose own review reads those files can register these formats as
+known, so its review does not file them as unknown lines.
+
+| Kind | File | Line format |
+|---|---|---|
+| `round` | status.md | `Review round <round> (PR <pr>, base <base>): <blocker> blocker, <major> major, <minor> minor filed → <fixed> fixed, <deferred> deferred, <active> active · <turns> turns · <seconds> s · <tokens_in> in / <tokens_out> out · <unmetered> unmetered` |
+| `metrics` | status.md | `\| <pr> \| <change> \| <rounds> \| <per_round> \| <total> \| <lessons> \|` |
+| `follow-up` | follow-ups.md | `\| <pr> \| <thread> \| <file> \| <finding> \| <why> \|` |
+| `debt` | debt.md | `\| <pr> \| <thread> \| <file> \| <severity> \| <finding> \| <why> \|` |
+| `pause` | status.md | `Paused: PR <pr> thread <thread>: <cites>; <why>` |
+| `lesson` | learnings.md | `## [<id>] pattern — <title>` block (Summary, Class, Guard, Files, Round, Avoid) |
+| `lessons-logged` | status.md | `Lessons logged: <count>` |
+| `verify` | status.md | `Verify: <result> on <head>` |
+| `simplifier` | status.md | `Simplifier: <edits>` |
+| `skills` | status.md | `Skills used: <skills>` |
+| `archive` | status.md | `Archived: <from> → <to>` |
+| `budget` | status.md | `budget_exhausted: <role>; remains: <remains>` |
+| `models` | status.md | `Models: PR <pr> built on <builder>, reviewed on <reviewer>` |
+| `skill` | status.md | `Skill approved: <skill> for <place> (PR <pr>) by <by>` |
+| `handover` | status.md | `handover: <role> <agent> at <context> tokens, commit <commit>; done: <done>; next: <next>` |
+| `context` | status.md | `Context: PR <pr> peak <peak> tokens · <handovers> hand-offs · <stops> cost stops` |
+| `approval` | status.md | `Approval: <by> at <at>` |
+| `recall` | status.md | `Recall: <change> was shown <shown>` |
+| `rework` | status.md | `Rework: PR <pr> fixes PR <cause_pr>: <note>` |
+| `incident` | incidents.md | `Incident <date>: <what>; impact: <impact>; root cause: <root_cause>; guard: <guard>` |
+
 ## Configuration
 
 The plugin's agents pin full model ids (`claude-opus-5-5`, `claude-sonnet-5-5`). On a host where a
@@ -197,7 +227,7 @@ defaults: mappings merge key by key, a list replaces the default whole, an unkno
 | `host` | `provider` (`ado` or `github`; github runs through a logged-in `gh`, owner `org`), `org`, `project`, `repo`, `token_env`, `pr_footer` |
 | `knowledge` | files agents read first: `read_first`, `pitfalls`, `decisions`, `guides`, `packages`, `session_checklist` |
 | `rules` | the area guides' Do-not-repeat block: `generator`, a command that writes it in place of the built-in writer; `check`, its staleness check when a generator is set (both default unset) |
-| `size` | `cap` and `advise` (production lines per PR); `production`, `exclude`, `generated` globs |
+| `size` | `cap` and `advise` (production lines per PR); `production`, `exclude`, `generated` globs. `dl init` fills `production` from the source folders it finds; empty, the cap counts nothing: `dl doctor` is red and `dl ci size-cap` says so |
 | `review` | `governance` globs, `extra` standards, `standards` overlay, `examples` (a project file of worked examples), `auto_trigger`, `fast_track` (true: one review round), `fallback` (`never` | `subagent`, default `never`: what a failed reviewer precondition does), `fast_track_fix` (the finding classes that round still fixes), `runner` (default `claude`), `model`, `runner_command` (another CLI: `{model}`, `{prompt}`, `{system}`; prints the verdict JSON) |
 | `verify` | `runner`, `steps`, `affected`, `prepush`, `host_steps` (step names run with no runner prefix; each must be in `steps`), `covers` (step name: the globs it checks, space-separated; each must be in `steps`; a changed `size.production` path no step covers makes the run red; default `{}`: not checked), `step_timeout_minutes` (default 20: a step running longer is killed with its children and failed, never passed) |
 | `fix_proves` | `src` and `tests` globs and the test `command` of `dl ci fix-proves`: a fix's changed test must fail on the base's source; empty: "not run" |
@@ -210,7 +240,7 @@ defaults: mappings merge key by key, a list replaces the default whole, an unkno
 | `records` | `guard_moves`: a map from a lesson's old `Guard` path or glob to its new home — a project path, or `plugin:<test or hook name>` — so a guard moved onto the plugin counts as satisfied, not stale |
 | `tasks` | the work-item `tag` workers take; the task `cache` path |
 | `build` | `parallel`: how many tasks a build runs at once (1 or more) |
-| `managers` | names allowed to give tasks and start workers |
+| `managers` | names allowed to give tasks and start workers: a list of names (what `dl init` writes), or a mapping of name to `{email, kind}` (both optional), read as its names |
 | `workers` | per worker: `checkout`, `worktrees`, `never` globs; optional `may_run` (routing kinds it takes, default all; only the worker's brief (a prompt, not code) tells it to answer other kinds on the work item), `reach` and `accounts` (display only) |
 | `routing` | which builder agent type a task goes to, by `Kind:` or by path |
 | `roles` | per role: its agent types, model and context cap |

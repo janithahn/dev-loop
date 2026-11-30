@@ -40,6 +40,8 @@ def line(folder: Path) -> str:
     text = (f"{folder.name}: tasks {count}; verify: "
             f"{verify[-1]['result'] if verify else 'not run'}; {last}; follow-ups open: {opened}"
             f"; debt open: {debt}")
+    text += "".join(f"; blocked: {t['id']} ({t['blocked']})" for t in tasks
+                    if t["status"] == "blocked" and t.get("blocked"))
     counts = [rounds[-1][k] for k in ("blocker", "major")] if rounds else []
     owing = any(str(n).isdigit() and int(n) > 0 for n in counts)  # a legacy round may say none
     if owing and not round_guard.fast_track(project_root()):  # a recheck round is owed

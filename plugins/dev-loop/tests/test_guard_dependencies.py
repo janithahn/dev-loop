@@ -27,14 +27,21 @@ FIX = "dl doctor"
 
 def no_yaml(tmp_path: Path, name: str, event: dict[str, object],
             config: str = "") -> subprocess.CompletedProcess[str]:
-    """Run a Python hook as `python -S` with an empty plugin venv: PyYAML cannot be imported."""
+    """Run a Python hook as `python -S` with an empty plugin venv: PyYAML cannot be imported.
+
+    Outside CI on every machine: a CI runner sets `CI`, which skips the CI-only check outright.
+    """
     root, data = tmp_path / "repo", tmp_path / "data"
     (data / "venv").mkdir(parents=True, exist_ok=True)
     root.mkdir(exist_ok=True)
     (root / "dev-loop.yaml").write_text(f"version: 1\n{config}\n", "utf-8")
     env = os.environ | {"CLAUDE_PROJECT_DIR": str(root), "CLAUDE_PLUGIN_DATA": str(data),
                         "HOME": str(tmp_path / "home"), "PYTHONNOUSERSITE": "1"}
-    env.pop("DEV_LOOP_ROLE", None)
+    for key in ("DEV_LOOP_ROLE", "CI", "TF_BUILD", "PYTHONPATH", "PYTHONHOME"):
+        env.pop(key, None)
+    hidden = subprocess.run([sys.executable, "-S", "-c", "import yaml"],  # noqa: S603
+                            capture_output=True, check=False, timeout=60, env=env)
+    assert hidden.returncode != 0, "PyYAML still imports under python -S: the simulation leaks"
     return subprocess.run(  # noqa: S603 - this interpreter and our own hook
         [sys.executable, "-S", str(PLUGIN / "hooks" / name)], input=json.dumps(event | {
             "cwd": str(root)}), capture_output=True, text=True, check=False, timeout=60, env=env)

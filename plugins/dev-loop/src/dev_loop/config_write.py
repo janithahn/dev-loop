@@ -145,6 +145,15 @@ def retext(path: Path, model: str) -> str | None:
     return None if line.group(1) == model else text[: line.start(1)] + model + text[line.end(1) :]
 
 
+def agent_texts(targets: list[tuple[Path, str]]) -> list[tuple[Path, str, str]]:
+    """Return each agent file's new text, all made before anything is written (refusals first).
+
+    The one order for both writers: these texts, then dev-loop.yaml, then the agent files.
+    """
+    return [(agent, model, text) for agent, model in targets
+            if (text := retext(agent, model)) is not None]
+
+
 def rewrite(path: Path, model: str, text: str | None = None) -> None:
     """Rewrite the frontmatter's model: line (or write text from retext); OSError names the file."""
     text = text or retext(path, model)
@@ -164,9 +173,11 @@ def text_of(path: Path) -> str | None:
 def write(root: Path, changes: dict[str, Any]) -> list[str]:
     """Set each dotted key (None: its default), validate the whole, then write.
 
-    The agent files a model change names first, then dev-loop.yaml with only the keys that differ
-    from the defaults, each durably, the old text kept as .bak. ValueError: a refused key or
-    value, nothing written; ConflictError: the file changed since it was read.
+    Every agent file a model change names is checked first (agent_texts), then dev-loop.yaml is
+    written with only the keys that differ from the defaults, the old text kept as .bak, then the
+    agent files, each durably. ValueError: a refused key, value or agent file, nothing written;
+    ConflictError: the file changed since it was read. A `managers` mapping keeps its shape
+    and each kept name's email and kind; a new name gets an empty entry.
     Returns the dotted keys the file now holds.
     """
     path = root / PROJECT
@@ -179,18 +190,23 @@ def write(root: Path, changes: dict[str, Any]) -> list[str]:
             put(values, defaults, dotted, value)
         validate(values)
         targets = [target for dotted in changes for target in retargets(root, values, dotted)]
+        texts = agent_texts(targets)
 
         def unchanged() -> None:
             if text_of(path) != raw:
                 msg = f"{PROJECT} changed since it was read; nothing written, reload and try again"
                 raise ConflictError(msg)
 
-        for agent, model in targets:
-            rewrite(agent, model)
         project = diff(values, defaults)
+        held = (yaml.safe_load(raw) or {}).get("managers") if raw else None
+        if isinstance(held, dict) and held and "managers" in project:  # the file's own shape:
+            names = values["managers"]
+            project["managers"] = {name: held[name] if name in held else {} for name in names}
         if values["version"] != IMPLICIT:  # a file with no version reads as version 1
             project = {"version": values["version"]} | project
         if raw is not None:
             store.write_durable(path.with_name(f"{PROJECT}.bak"), raw)
         store.write_durable(path, yaml.safe_dump(project, sort_keys=False), unchanged)
+        for agent, model, text in texts:
+            rewrite(agent, model, text)
     return sorted(leaves(project))

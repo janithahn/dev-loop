@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from .config import DEFAULTS, PROJECT, load, merge, upgraded
-from .config_write import put, retargets, retext, rewrite, text_of
+from .config_write import agent_texts, put, retargets, rewrite, text_of
 from .dashboard import store
 from .schema import validate
 
@@ -134,10 +134,11 @@ def set_key(root: Path, dotted: str, text: str) -> None:
     put(values, defaults, dotted, value)
     validate(values)
     targets = retargets(root, values, dotted)
-    texts = [(agent, model, retext(agent, model)) for agent, model in targets]  # refusals first
+    texts = agent_texts(targets)  # every refusal before anything is written
     new = edit(raw or "", dotted, value, drop=value is None)
     project = yaml.safe_load(new) or {}
-    if merge(defaults, upgraded(project)[0]) != values:
+    ours, names = merge(defaults, upgraded(project)[0]), list(values["managers"])
+    if ours | {"managers": list(ours["managers"])} != values | {"managers": names}:  # as load()
         msg = f"{dotted}: cannot be edited in place; set it in {PROJECT} by hand"
         raise ValueError(msg)
 
@@ -149,5 +150,4 @@ def set_key(root: Path, dotted: str, text: str) -> None:
     if new != (raw or ""):  # a default asked for and no file: none is made
         store.write_durable(path, new, unchanged)
     for agent, model, agent_text in texts:  # checked above; a refused config retargets no agent
-        if agent_text is not None:
-            rewrite(agent, model, agent_text)
+        rewrite(agent, model, agent_text)

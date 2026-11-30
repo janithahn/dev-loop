@@ -160,7 +160,7 @@ def check_a_concurrent_edit_is_refused(tree: Tree) -> None:
 def check_a_model_change_rewrites_only_the_frontmatter_line(tree: Tree) -> None:
     """Each agent file of the role gets its model: line, frontmatter only, byte for byte.
 
-    A failed agent-file write is a 500 naming the file, and drift shows it.
+    A failed agent-file write is a 500 naming the file, and drift shows that file.
     """
     root = project(tree)
     agents = root / ".claude" / "agents"
@@ -178,7 +178,8 @@ def check_a_model_change_rewrites_only_the_frontmatter_line(tree: Tree) -> None:
         status, body = call(port, SAVE, {"key": "roles.builder-frontend.model", "value": "x-1"}, DL)
         assert status == 500 and "builder.md" in body["error"], body
         drift = call(port, CONFIG)[1]["drift"]
-    assert [row["agent_type"] for row in drift] == ["builder-frontend"], drift
+    # dev-loop.yaml and builder-frontend.md are written first (v0.4.25 A5); the failed one drifts
+    assert [row["agent_type"] for row in drift] == ["builder"], drift
 
 
 def check_a_role_without_a_file_is_read_only(tree: Tree) -> None:

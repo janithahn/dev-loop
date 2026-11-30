@@ -12,6 +12,7 @@ from test_neutral import check
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "src"))
 from dev_loop.__main__ import TABLE  # noqa: E402
+from test_dl_calls import plain
 
 SKILLS = sorted((PLUGIN / "skills").glob("*/SKILL.md"))
 NEW = [PLUGIN / "skills/build/SKILL.md", PLUGIN / "skills/review/SKILL.md"]
@@ -19,26 +20,26 @@ NEW = [PLUGIN / "skills/build/SKILL.md", PLUGIN / "skills/review/SKILL.md"]
 
 def test_frontmatter_valid() -> None:
     for path in NEW:
-        meta = yaml.safe_load(path.read_text(encoding="utf-8").split("---\n")[1])
+        meta = yaml.safe_load(plain(path).split("---\n")[1])
         assert meta["name"] == path.parent.name
         assert meta["description"]
 
 
 def test_every_dl_subcommand_named_exists() -> None:
     for path in NEW:
-        for sub in re.findall(r"\bdl ([a-z][a-z-]*)", path.read_text(encoding="utf-8")):
+        for sub in re.findall(r"\bdl ([a-z][a-z-]*)", plain(path)):
             assert sub in TABLE, f"{path.parent.name}: dl {sub}"
 
 
 def test_build_skill_rules() -> None:
-    text = NEW[0].read_text(encoding="utf-8")
+    text = plain(NEW[0])
     for needle in ("dl tasklist parse", "dl tasklist set", "dl records recall", "dl lesson",
                    "dl config route", "git rev-parse --verify", "--no-verify"):
         assert needle in text, needle
 
 
 def test_build_skill_sends_a_build_defect_to_design_md() -> None:
-    text = " ".join(NEW[0].read_text(encoding="utf-8").split())
+    text = " ".join(plain(NEW[0]).split())
     for needle in ("goes in the change's `design.md`", "`dl incident <change> what=",
                    "`dl lesson` is only for a fixed review finding"):
         assert needle in text, needle
@@ -46,17 +47,17 @@ def test_build_skill_sends_a_build_defect_to_design_md() -> None:
 
 
 def test_build_skill_forbids_writing_source_by_bash() -> None:
-    assert "by Edit or by Bash" in " ".join(NEW[0].read_text(encoding="utf-8").split())
+    assert "by Edit or by Bash" in " ".join(plain(NEW[0]).split())
 
 
 def test_review_skill_lessons_always_and_records_need_no_round() -> None:
-    text = " ".join(NEW[1].read_text(encoding="utf-8").split())
+    text = " ".join(plain(NEW[1]).split())
     for needle in ("also when it is 0", "need no round", "starts in the project root"):
         assert needle in text, needle
 
 
 def test_build_skill_holds_the_brief_template_and_subject_rule() -> None:
-    text = NEW[0].read_text(encoding="utf-8")
+    text = plain(NEW[0])
     defaults = yaml.safe_load((PLUGIN / "src/dev_loop/defaults.yaml").read_text(encoding="utf-8"))
     for name in defaults["briefs"]["sections"]:
         assert f"## {name}" in text, name
@@ -65,7 +66,7 @@ def test_build_skill_holds_the_brief_template_and_subject_rule() -> None:
 
 
 def test_review_skill_rules() -> None:
-    text = NEW[1].read_text(encoding="utf-8")
+    text = plain(NEW[1])
     for needle in ("dl review", "REVIEW_BASE", "dl host threads --json", "dl host thread-reply --json",
                    "dl host thread-status --json", "dl host thread-post --json",
                    "dl record <change> follow-up", "dl record <change> round", "dl lesson <change>",
@@ -75,7 +76,7 @@ def test_review_skill_rules() -> None:
 
 
 def test_review_skill_records_no_round_from_a_failed_review() -> None:
-    text = " ".join(NEW[1].read_text(encoding="utf-8").split())
+    text = " ".join(plain(NEW[1]).split())
     for needle in ("On a non-zero `dl review` exit, record nothing (no round, no set-status).",
                    "Return `paused` with the FAIL line. Called again, run the same round again.",
                    "one lesson per thread set fixed, including a minor fixed as a major"):
@@ -83,7 +84,7 @@ def test_review_skill_records_no_round_from_a_failed_review() -> None:
 
 
 def test_review_skill_records_no_round_from_a_failed_review() -> None:
-    text = " ".join(NEW[1].read_text(encoding="utf-8").split())
+    text = " ".join(plain(NEW[1]).split())
     for needle in ("On a non-zero `dl review` exit, record nothing (no round, no set-status).",
                    "Return `paused` with the FAIL line. Called again, run the same round again.",
                    "one lesson per thread set fixed, including a minor fixed as a major"):
@@ -91,13 +92,13 @@ def test_review_skill_records_no_round_from_a_failed_review() -> None:
 
 
 def test_done_simplifier_goes_through_a_builder() -> None:
-    text = (PLUGIN / "skills/done/SKILL.md").read_text(encoding="utf-8")
+    text = plain(PLUGIN / "skills/done/SKILL.md")
     for needle in ("builder", "<slug>: simplify", "dl verify", "never edits code"):
         assert needle in text, needle
 
 
 def test_review_fix_step_goes_through_a_builder() -> None:
-    text = NEW[1].read_text(encoding="utf-8")
+    text = plain(NEW[1])
     for needle in ("Fixes go through a builder", "never edits product code"):
         assert needle in text, needle
 
@@ -105,19 +106,19 @@ def test_review_fix_step_goes_through_a_builder() -> None:
 def test_review_skill_fast_track() -> None:
     """V4a: fast track is read from the config, records its debt and says so in the summary;
     v0.4.20 N3: read as the done rule reads it, from the integration branch."""
-    text = NEW[1].read_text(encoding="utf-8")
+    text = plain(NEW[1])
     for needle in ("dl records fast-track", "review.fast_track_fix",
                    "dl record <change> debt", "Fast track: N debt items", "one round"):
         assert needle in text, needle
 
 
 def test_review_fallback_names_an_existing_agent() -> None:
-    for agent in re.findall(r"`dev-loop:([a-z-]+)` agent", NEW[1].read_text(encoding="utf-8")):
+    for agent in re.findall(r"`dev-loop:([a-z-]+)` agent", plain(NEW[1])):
         assert (PLUGIN / "agents" / f"{agent}.md").is_file(), agent
 
 
 def test_review_skill_has_no_project_path_or_credential() -> None:
-    text = NEW[1].read_text(encoding="utf-8")
+    text = plain(NEW[1])
     for banned in (".claude/", "scripts/", "docs/", ".env", "set -a", "AZDO", "_apis/",
                    "Product Owner", "develop"):
         assert banned not in text, banned
@@ -137,7 +138,7 @@ BUILT_IN = {"general-purpose", "Explore", "Plan"}
 
 
 def meta_of(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8").split("---\n")[1])
+    return yaml.safe_load(plain(path).split("---\n")[1])
 
 
 def test_fork_table_holds() -> None:
@@ -160,7 +161,7 @@ def test_every_fork_agent_exists() -> None:
 
 def test_forked_skills_stand_alone() -> None:
     for name in FORK:
-        text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        text = plain(PLUGIN / "skills" / name / "SKILL.md")
         assert "AskUserQuestion" not in text, name
         assert "$ARGUMENTS" in text, f"{name} takes its inputs from the arguments"
         for vague in ("as discussed", "the change above", "ask the user", "wait for"):
@@ -173,15 +174,15 @@ def test_forked_skills_neutral() -> None:
 
 
 def test_plan_skill_wants_acceptance_bullets() -> None:
-    text = " ".join((PLUGIN / "skills/plan/SKILL.md").read_text(encoding="utf-8").split())
+    text = " ".join(plain(PLUGIN / "skills/plan/SKILL.md").split())
     assert "`dl review` ticks only bullets" in text
     assert "under `## Acceptance criteria`, one `- ` line each" in text
     assert "naming a command in backticks" in text
 
 
 def test_review_skill_replies_with_text_and_sets_status_on_the_reviewed_head() -> None:
-    text = " ".join(NEW[1].read_text(encoding="utf-8").split())
-    fixer = " ".join((PLUGIN / "agents/review-fixer.md").read_text(encoding="utf-8").split())
+    text = " ".join(plain(NEW[1]).split())
+    fixer = " ".join(plain(PLUGIN / "agents/review-fixer.md").split())
     fix = ("A finding on a record, report or test file (nothing under the source tree changes) "
            "is fixed by correcting it and running what it claimed. It needs a lesson but no new "
            "test.")
@@ -193,7 +194,7 @@ def test_review_skill_replies_with_text_and_sets_status_on_the_reviewed_head() -
 
 
 def test_review_skill_runs_inline_so_it_can_dispatch_fix_builders() -> None:
-    text = " ".join(NEW[1].read_text(encoding="utf-8").split())
+    text = " ".join(plain(NEW[1]).split())
     assert "context" not in meta_of(NEW[1]) and "agent" not in meta_of(NEW[1])
     assert "Forked" not in text and "forked" not in text
     assert "Dispatch each blocker or major fix" in text
@@ -203,18 +204,18 @@ def test_archive_and_done_skills_say_archive_lands_the_move() -> None:
     line = ("run `dl archive <slug>` from the change's worktree. It commits the move and pushes "
             "it to the integration branch itself. Never commit, push, PR or land the move by hand.")
     for name in ("archive", "done"):
-        text = " ".join((PLUGIN / "skills" / name / "SKILL.md").read_text("utf-8").split())
+        text = " ".join(plain(PLUGIN / "skills" / name / "SKILL.md").split())
         assert f"After `dl land`, {line}" in text
 
 
 def test_done_skill_never_writes_a_verify_record_by_hand() -> None:
-    text = (PLUGIN / "skills/done/SKILL.md").read_text(encoding="utf-8")
+    text = plain(PLUGIN / "skills/done/SKILL.md")
     assert "dl record <change> verify" not in text.replace("`dl record ... verify`", "")
     assert "dl verify <change>" in text
 
 
 def _flat(path: Path) -> str:
-    return " ".join(path.read_text(encoding="utf-8").split())
+    return " ".join(plain(path).split())
 
 
 def test_review_skill_posts_the_local_status_once() -> None:
@@ -251,7 +252,7 @@ def test_build_skill_gives_lessons_their_own_heading() -> None:
 
 
 def skill_text(name: str) -> str:
-    return " ".join((PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8").split())
+    return " ".join(plain(PLUGIN / "skills" / name / "SKILL.md").split())
 
 
 def test_pr_skill_says_the_hook_gets_the_target() -> None:
@@ -272,7 +273,7 @@ def test_review_skill_counts_a_lifted_pause_on_the_next_round() -> None:
 
 
 def test_review_skill_names_only_the_two_status_states() -> None:
-    text = (PLUGIN / "skills/review/SKILL.md").read_text(encoding="utf-8")
+    text = plain(PLUGIN / "skills/review/SKILL.md")
     part = text.split("set-status", 1)[1].split("Go again", 1)[0]
     assert "succeeded" not in part
     assert "send `success` or `failure` on every host" in " ".join(part.split())

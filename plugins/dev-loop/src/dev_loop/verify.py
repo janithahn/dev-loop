@@ -14,9 +14,11 @@ the report, `passed (affected: N)`; `dl land` gates on every step in full, never
 `verify.covers` maps a step to the globs it checks. With it set, every path the change touches
 since its merge base with <remote>/<integration> (a part stacked by `dl pr --base`: its
 remembered parent, as the size cap judges it) that `size.production` counts (no `size.exclude`
-or `size.generated` glob) must match a `covers` glob, else a `coverage` row is "not run" and the
-run red; a git that cannot diff, or an empty `size.production`, is red too (nothing compared is
-never passed). With `covers` empty, coverage is not checked. The
+or `size.generated` glob) must match a `covers` glob, else a `coverage` row is "not run", the
+run's record `not_run` (red when a step also failed), each such path printed as
+`uncovered: <path>`; a git that cannot diff, or an empty `size.production`, is red (nothing
+compared is never passed). With `covers` empty, coverage is not checked and one WARNING line
+says so. The
 section is written before the record and put back when the record is refused, so neither is left
 without the other.
 """
@@ -38,6 +40,9 @@ from .records.record import changes_dir, text_of, write
 
 TAIL, FAIL_TAIL = 8, 60  # lines of a passed, a failed step's output kept in the report
 MINUTE = 60.0  # seconds in a minute of verify.step_timeout_minutes
+UNCOVERED = "not run: no step covers "  # the coverage row's outcome when a path is uncovered
+UNCHECKED = ("WARNING verify: coverage unchecked: verify.covers is empty, so no step is matched "
+             "to the changed paths; set it in dev-loop.yaml")
 
 
 def _kill(step: subprocess.Popen[str]) -> None:
@@ -122,7 +127,7 @@ def coverage(root: Path, cfg: Loaded) -> list[tuple[str, str, str]]:
     if not missed:
         return [("coverage", "passed", "")]
     more = f" (+{len(missed) - 1} more)" if len(missed) > 1 else ""
-    return [("coverage", f"not run: no step covers {missed[0]}{more}", "")]
+    return [("coverage", f"{UNCOVERED}{missed[0]}{more}", "\n".join(missed))]
 
 
 def section(part: str, results: list[tuple[str, str, str]]) -> str:
@@ -178,11 +183,25 @@ def main(argv: list[str]) -> int:
         return 1
     results = run_all(root, set(args.skip))
     results += coverage(root, cfg) if results else []
-    green = bool(results) and all(outcome.startswith("passed") for _, outcome, _ in results)
-    record = {"kind": "verify", "result": "green" if green else "red", "head": head(root)}
+    result = outcome_of(results)
+    record = {"kind": "verify", "result": result, "head": head(root)}
     if not publish(root, report, section(args.part, results), record):
         return 1
-    for name, outcome, _ in results:
+    for name, outcome, tail in results:
         print(f"{outcome:8} {name}")  # a narrowed step: "passed (affected: N)"
-    print("verify: green" if green else "verify: red (a step failed, did not run, or none set)")
-    return 0 if green else 1
+        if outcome.startswith(UNCOVERED):
+            print("\n".join(f"uncovered: {path}" for path in tail.splitlines()))
+    if not cfg.get("verify.covers"):
+        print(UNCHECKED)
+    print({"green": "verify: green",
+           "not_run": "verify: not_run (a changed path no step covers; see uncovered:)"}.get(
+               result, "verify: red (a step failed, did not run, or none set)"))
+    return 0 if result == "green" else 1
+
+
+def outcome_of(results: list[tuple[str, str, str]]) -> str:
+    """green when every row passed; not_run when the only gap is a path no step covers; else red."""
+    gaps = [outcome for _, outcome, _ in results if not outcome.startswith("passed")]
+    if not results or any(not gap.startswith(UNCOVERED) for gap in gaps):
+        return "red"
+    return "not_run" if gaps else "green"

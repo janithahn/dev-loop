@@ -220,6 +220,12 @@ def stale(root: Path, base: str | None = None) -> list[str]:
     return found if base is None else sorted(set(found) & touched(root, base))
 
 
+def uncovered(root: Path, files: list[str]) -> list[str]:
+    """Return the files no area guide covers: a lesson on them goes to no guide, never another."""
+    areas = [p.parent.relative_to(root).as_posix() for p in guides(root)]
+    return [f for f in files if area_of(f, areas, root) is None]
+
+
 def write(root: Path, files: list[str] | None = None) -> list[str]:
     """Write every stale guide's block (LF, as .gitattributes keeps .md); return the guides.
 

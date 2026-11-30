@@ -17,9 +17,9 @@ Land the named pull requests from the project root, after the loop marked each o
 1. **Before.** Land a PR only when the loop marked it done: its change is done, its last review
    round filed no blocker and no major, and every minor is deferred with its thread closed.
    The lander does not judge that; you do. For each PR read
-   `echo '{"pr": <pr>}' | dl host threads --json`: a PR with an active thread, or without the
+   `echo '{"pr": <pr>}' | "${CLAUDE_PLUGIN_ROOT}/bin/dl" host threads --json`: a PR with an active thread, or without the
    loop's closed summary thread, is not done. Leave it out and name it in the result.
-2. **Run** `dl land <pr>... [--keep-source]` on the PRs that are done. Per PR it:
+2. **Run** `"${CLAUDE_PLUGIN_ROOT}/bin/dl" land <pr>... [--keep-source]` on the PRs that are done. Per PR it:
    - refuses a target other than `branches.integration`, and always one equal to
      `branches.release` (a release is merged by a person);
    - refuses a PR with an active review-finding (`crid:`) thread;
@@ -28,7 +28,7 @@ Land the named pull requests from the project root, after the loop marked each o
      re-queues while a build is in progress;
    - approves (vote 10), sets auto-complete (no fast-forward; the source branch is deleted
      unless `--keep-source`) and waits for the merge.
-   On a local host it instead refuses a change that fails the done rule (`dl ci done-rule`:
+   On a local host it instead refuses a change that fails the done rule (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" ci done-rule`:
    open tasks or a missing record, each named), runs the verify steps as the gates and
    fast-forwards the integration branch. It runs from the PR's worktree, at the branch head,
    with everything committed.

@@ -177,7 +177,7 @@ def validate(config: Value) -> None:
         for name in config["verify"][key]:
             if name not in config["verify"]["steps"]:
                 refuse(f"verify.{key}", f"{name} is not in verify.steps", name)
-    validate_list(config["managers"], "managers")
+    validate_managers(config["managers"])
     if not isinstance(config["roles"], dict):
         refuse("roles", "a mapping of role: settings", config["roles"])
     types: list[str] = []
@@ -233,6 +233,17 @@ def validate_section(mapping: Value, section: str, kinds: dict[str, str]) -> Non
 def validate_list(value: Value, dotted: str) -> None:
     if not isinstance(value, list) or not all(isinstance(i, str) and i for i in value):
         refuse(dotted, "a list of non-empty strings", value)
+
+
+def validate_managers(value: Value) -> None:
+    """A list of names, or a mapping of name -> {email?, kind?} (the shape older files hold)."""
+    validate_list(list(value) if isinstance(value, dict) else value, "managers")
+    for name, about in value.items() if isinstance(value, dict) else ():
+        if not isinstance(about, dict | None):
+            refuse(f"managers.{name}", "a mapping of email and kind, or nothing", about)
+        for key, text in (about or {}).items():
+            if key not in ("email", "kind") or not isinstance(text, str):
+                refuse(f"managers.{name}.{key}", "email or kind, a text", text)
 
 
 def validate_pattern(pattern: str, dotted: str) -> None:

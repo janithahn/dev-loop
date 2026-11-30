@@ -46,6 +46,7 @@ def test_i1_clean_install_builds_the_venv_on_first_session(h: Harness) -> None:
     cache = h.cache(version)
     assert cache.is_dir()
     env = {k: v for k, v in h.env.items() if k != "CLAUDE_PLUGIN_DATA"}
+    (h.run_dir / "dev-loop.yaml").write_text("version: 1\n")  # 0.4.25: hooks act only here
     h.sh([str(CLAUDE), "-p", "/dev-loop:status", "--max-turns", "1"], h.run_dir, 180, env)
     assert list((h.home / ".claude/plugins/data").glob("dev-loop*/venv/.ready"))
     scripts = [p for p in cache.rglob("*") if p.suffix == ".sh" or p.name in ("dl", "dl-bootstrap")]

@@ -37,9 +37,9 @@ def test_a_base_refused_elsewhere_still_lends_its_size_section(
     project: Path, capfd: Out,  # noqa: F811
 ) -> None:
     (project / "dev-loop.yaml").write_text(
-        "version: 1\nmanagers: {someone: {email: noreply@example.org, kind: person}}\n"
+        "version: 1\ncaps: {enabled: 3}\n"
         "size: {cap: 50, advise: 20, production: ['*.py']}\n", encoding="utf-8")
-    git(project, "commit", "-qam", "managers as a mapping")
+    git(project, "commit", "-qam", "a bad value outside the size section")
     base = git(project, "rev-parse", "HEAD")
     branch(project, "version: 1\nsize: {cap: 1000, advise: 100, production: ['*.py']}\n",
            {"a.py": 60})

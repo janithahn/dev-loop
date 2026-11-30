@@ -7,6 +7,7 @@ not the branch's. A stacked part's base is the parent `dl pr --base` remembered 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,45 @@ def held_section(text: bytes, built_in: dict[str, Any]) -> dict[str, Any] | None
     return merged
 
 
+def unknown_key(error: str | None) -> list[str]:
+    """Return the dotted path of the key a load refused as unknown; [] for any other refusal."""
+    unknown = rf"{config.PROJECT}: ValueError: (\S+): unknown key, got .*"
+    found = re.fullmatch(unknown, error or "", re.DOTALL)
+    return found.group(1).removeprefix("config.").split(".") if found else []
+
+
+def known_only(base: str, tmp: Path) -> config.Loaded:
+    """Load the base's config with every key this plugin does not know dropped, named once.
+
+    Only the base is read this way, and only when it holds a size section: a config another
+    plugin version wrote still lends that section. One with none stays refused, so the stricter
+    fallback applies, never the empty default globs. The working tree's own config stays strict.
+    """
+    first = theirs = config.load(tmp)
+    dropped: list[str] = []
+    text = (tmp / config.PROJECT).read_bytes()
+    project = unknown_key(theirs.error) and yaml.safe_load(text)
+    if not isinstance(project, dict) or "size" not in project:
+        return first
+    while path := unknown_key(theirs.error):
+        try:
+            node = project
+            for key in path[:-1]:
+                node = node[int(key) if isinstance(node, list) else key]  # type: ignore[index]
+            node.pop(path[-1])  # type: ignore[union-attr]
+        except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+            break  # not where a plain walk finds it: refused as before
+        dropped.append(".".join(path))
+        (tmp / config.PROJECT).write_text(yaml.safe_dump(project), encoding="utf-8")
+        theirs = config.load(tmp)
+    if theirs.error:  # refused for more than unknown keys: as it was
+        return first
+    if dropped:
+        print(f"size cap: {base}'s {config.PROJECT} has keys this plugin does not know, "
+              f"ignored: {', '.join(sorted(dropped))}", file=sys.stderr)
+    return theirs
+
+
 def held_size(root: Path, base: str, tmp: Path) -> tuple[dict[str, Any], str]:
     """Return the size section the branch is judged by, and where each part came from.
 
@@ -89,7 +129,7 @@ def held_size(root: Path, base: str, tmp: Path) -> tuple[dict[str, Any], str]:
     built_in = config.load(tmp / "none").values["size"]
     if not held.returncode:
         (tmp / config.PROJECT).write_bytes(held.stdout)
-        theirs = config.load(tmp)
+        theirs = known_only(base, tmp)
         if not theirs.error:
             return theirs.values["size"], f"cap, advice and globs from {base}"
         if (size := held_section(held.stdout, built_in)) is not None:
@@ -122,6 +162,9 @@ def size_cap(root: Path, base: str) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         size, source = held_size(root, base, Path(tmp))
         print(f"size cap: {source}", flush=True)
+        if not size["production"]:
+            print("size cap: OFF, size.production is empty so no line counts; "
+                  "set it in dev-loop.yaml (dl doctor shows it red)", flush=True)
         (Path(tmp) / config.PROJECT).write_text(
             yaml.safe_dump(mine.values | {"size": size}), encoding="utf-8")
         env = script_env() | {"CLAUDE_PROJECT_DIR": tmp}

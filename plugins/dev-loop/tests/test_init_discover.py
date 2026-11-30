@@ -10,6 +10,7 @@ import yaml
 from dev_loop import init, init_discover
 from dev_loop.config import load
 from test_neutral import check
+from test_dl_calls import plain
 
 PLUGIN = Path(__file__).resolve().parents[1]
 DOCS = [
@@ -104,7 +105,7 @@ def test_dl_init_discover_dispatches(repo: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def test_init_skill_runs_init_discovery_then_doctor() -> None:
-    text = (PLUGIN / "skills/init/SKILL.md").read_text(encoding="utf-8")
+    text = plain(PLUGIN / "skills/init/SKILL.md")
     meta = yaml.safe_load(text.split("---\n")[1])
     assert meta["name"] == "init"
     assert meta["description"]

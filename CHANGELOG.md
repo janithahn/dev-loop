@@ -4,6 +4,20 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.25]
+
+Fixes from seven real rows on a field project: existing configs are read, hooks act only where dev-loop is used, the review loop never stalls on its own verdict, and the guards refuse when in doubt.
+
+- Config: `managers` may be a list of names or a mapping of name to email and kind; both load, and the email is used to recognise a manager. The size cap reads a base config written by another plugin version (unknown keys warned, its size section kept). `dl init` fills `size.production` from the source folders it finds; an empty list is a red `dl doctor` row and a loud `dl ci size-cap` line, never a silent pass. The settings pane writes `dev-loop.yaml` before agent files, and keeps the managers mapping.
+- Hooks act only in a project that uses dev-loop (`dev-loop.yaml` at the git top level or in `CLAUDE_PROJECT_DIR`); the plugin's own environment is still built in every project. Skills and agents call `dl` by the plugin's path. Each hook starts Python once; a law guard whose Python cannot start refuses.
+- Rules guard (headless runs only): a backgrounded command is refused when in doubt: a lone `&` outside a one-line single-quoted string, `coproc`, process substitution `<( )`/`>( )`, and `&` inside `eval` or `sh -c` text. An `&` inside double quotes is refused headless (write "and"); interactive sessions are unchanged.
+- Push guard: a `cd`/`pushd` changes the judged folder only on a plain line (`cd <dir> && git push ...`); any other form makes the folder unknown and a bare or HEAD push is denied with the way out (push by branch name).
+- Plan commits carry the whole change folder; `dl verify` never greens a change no step covers (`not_run`, each path listed); `dl tasklist set ... blocked <reason>`; `dl init` adds LF line endings for records; `dl lesson` names a path no area guide covers.
+- Review loop: a verdict that breaks the output contract is repaired once (a failed done-when line becomes a major) instead of stalling; fast track allows one recheck of the fixes, which keeps every re-filed earlier finding and fails the round on any failed read; set-status lands on a pushed HEAD only; the fix brief keeps Out of scope apart and asks for a test only on source files. The README lists every record kind.
+- CI: the suite passes on a GitHub runner as on a dev machine.
+
+Known limits: the guards are a net for an agent's mistakes, not a sandbox; shell forms they do not read are listed in DECISIONS D19 and D20.
+
 ## [0.4.24]
 
 Works on a fresh Windows install, a settings pane you can use, and a quick start.

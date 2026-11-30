@@ -15,6 +15,7 @@ from dev_loop.hosts import HostError, ado, github
 
 SECRET = "PLANTED-DOCTOR-SECRET-77"
 STEPS = "verify: {steps: {unit: 'true'}}\n"
+SIZE = "size: {production: ['src/*']}\n"  # the size cap on: dl doctor is red without it
 HOOKS_PATH = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath",
               "GIT_CONFIG_VALUE_0": ".githooks"}
 FILES = ["plugins/dev-loop/src/dev_loop/doctor.py", "plugins/dev-loop/tests/test_doctor.py"]
@@ -23,7 +24,7 @@ FILES = ["plugins/dev-loop/src/dev_loop/doctor.py", "plugins/dev-loop/tests/test
 @pytest.fixture
 def proj(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "dev-loop.yaml").write_text(
-        "version: 1\nhost: {org: a, project: p, repo: r}\n" + STEPS)
+        "version: 1\nhost: {org: a, project: p, repo: r}\n" + STEPS + SIZE)
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     for key, value in HOOKS_PATH.items():  # core.hooksPath set for every git call, as dl init does
         monkeypatch.setenv(key, value)
@@ -353,7 +354,7 @@ exit "$(cat "$(dirname "$0")/code")"
 @pytest.fixture
 def gh_proj(proj: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (proj / "dev-loop.yaml").write_text(
-        "version: 1\nhost: {provider: github, org: o, repo: r}\n" + STEPS)
+        "version: 1\nhost: {provider: github, org: o, repo: r}\n" + STEPS + SIZE)
     bin_dir = proj / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(FAKE_GH.format(secret=SECRET))
@@ -386,7 +387,7 @@ def local_proj(proj: Path, tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", "-b", "main", str(proj)], check=True)
     subprocess.run(["git", "-C", str(proj), "remote", "add", "hub", str(bare)], check=True)
     (proj / "dev-loop.yaml").write_text(
-        "version: 1\nbranches: {remote: hub}\nhost: {provider: local}\n" + STEPS)
+        "version: 1\nbranches: {remote: hub}\nhost: {provider: local}\n" + STEPS + SIZE)
     return proj
 
 
@@ -563,7 +564,7 @@ def test_guides_without_packages_is_red(proj: Path) -> None:
 
 def _roles(proj: Path, roles: str) -> None:
     (proj / "dev-loop.yaml").write_text(
-        "version: 1\nhost: {org: a, project: p, repo: r}\n" + STEPS + "roles: %s\n" % roles)
+        "version: 1\nhost: {org: a, project: p, repo: r}\n" + STEPS + SIZE + "roles: %s\n" % roles)
 
 
 def test_agent_models_green_by_default(proj: Path) -> None:

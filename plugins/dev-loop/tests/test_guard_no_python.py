@@ -139,7 +139,8 @@ def test_a_python_that_runs_is_proven_before_it_is_used(tmp_path: Path) -> None:
 def test_every_guard_command_names_its_guard() -> None:
     for script in ("brief-contract.py", "rules-guard.py", "context-gate.py"):
         name = script.removesuffix(".py")
-        assert re.match(rf"DL_GUARD={name} bash ", command(script)), command(script)
+        gate = re.escape('sh "${CLAUDE_PLUGIN_ROOT}/bin/dl-hook" ')  # 0.4.25: through the gate
+        assert re.match(rf"DL_GUARD={name} {gate}bash ", command(script)), command(script)
 
 
 def test_the_file_is_neutral() -> None:

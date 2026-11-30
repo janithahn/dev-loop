@@ -209,7 +209,7 @@ def changed(root: Path, steps: dict[str, str], covers: dict[str, str], path: str
 def test_a_change_no_step_covers_is_red_naming_the_path(tmp_path: Path) -> None:
     folder = changed(tmp_path, {"lint": "-c pass"}, {"lint": "backend/**"}, "frontend/a.ts")
     code, report, records = run(folder)
-    assert code == 1 and records[-1]["result"] == "red"
+    assert code == 1 and records[-1]["result"] == "not_run"  # C3: was "red"; never green
     assert "| coverage | not run: no step covers frontend/a.ts |" in report
 
 

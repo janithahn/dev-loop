@@ -8,9 +8,9 @@ Raise the PR for the change `<change>` from the project root, on the change's ow
 
 1. **Before.** The change is verified: its `verify-report.md` has a green section for this part
    (`/dev-loop:verify`). Everything is committed; the working tree is clean. The change has its
-   simplifier record (`dl record <change> simplifier edits=<what|none>`, written by the build
-   after the simplifier ran): without one after the last review round, `dl pr` opens no PR.
-2. **Run** `dl pr <change> [--target <branch>] [--base <branch>]`. It:
+   simplifier record (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" record <change> simplifier edits=<what|none>`, written by the build
+   after the simplifier ran): without one after the last review round, `"${CLAUDE_PLUGIN_ROOT}/bin/dl" pr` opens no PR.
+2. **Run** `"${CLAUDE_PLUGIN_ROOT}/bin/dl" pr <change> [--target <branch>] [--base <branch>]`. It:
    - refuses a target equal to `branches.release` (a release is opened by a person), and a
      current branch that is the integration, release or a `branches.protected` branch;
    - fetches and rebases on `origin/<target>` (the target defaults to `branches.integration`;
@@ -22,8 +22,8 @@ Raise the PR for the change `<change>` from the project root, on the change's ow
      the pre-push hook from `origin/<branch>` and rebases on it (a rebase on the target would
      rewrite the parent's commits); the PR stays on the target. This branch, the release or a
      protected branch is refused as a base. The base
-     is remembered (`git config branch.<current>.dl-base`), so later `dl pr` runs, the review
-     loop's pushes, the hook and `dl ci` judge from it too; once the remote no longer has it
+     is remembered (`git config branch.<current>.dl-base`), so later `"${CLAUDE_PLUGIN_ROOT}/bin/dl" pr` runs, the review
+     loop's pushes, the hook and `"${CLAUDE_PLUGIN_ROOT}/bin/dl" ci` judge from it too; once the remote no longer has it
      (merged and deleted) it is forgotten, said in one line, and the target is used;
    - pushes with `git push --force-with-lease origin <branch>`, never a plain force; the push
      names the same base to the pre-push hook (`PREPUSH_BASE`), so the hook judges this part alone;
@@ -35,8 +35,8 @@ Raise the PR for the change `<change>` from the project root, on the change's ow
 
 Rules:
 - Never push with a token in the URL or print a credential; the host adapter reads it.
-- A rebase conflict stops the command: resolve it, then run `dl pr` again.
+- A rebase conflict stops the command: resolve it, then run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" pr` again.
 - Never approve or merge here; that is a separate step after the review loop.
-- Stop point: when `dl pr` fails, fix the cause it names once and run it again; a second failure
-  records `dl incident <change> what=... impact=... root_cause=... guard=...` and returns
+- Stop point: when `"${CLAUDE_PLUGIN_ROOT}/bin/dl" pr` fails, fix the cause it names once and run it again; a second failure
+  records `"${CLAUDE_PLUGIN_ROOT}/bin/dl" incident <change> what=... impact=... root_cause=... guard=...` and returns
   `blocked` with its last line.

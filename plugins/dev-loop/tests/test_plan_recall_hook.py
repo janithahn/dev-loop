@@ -75,6 +75,18 @@ def test_a_change_in_its_own_worktree_is_recalled_from_the_parent_checkout(
     assert "recall unavailable" not in context
 
 
+def test_a_skill_call_whose_args_repeat_the_command_recalls_the_change(tmp_path: Path) -> None:
+    hook, root = installed(tmp_path), project(tmp_path)
+    for skill, args in (("dev-loop:plan", "dev-loop:plan gone"),
+                        ("dev-loop:plan", "/dev-loop:plan gone notes"),
+                        ("dev-loop:build", "/dev-loop:build gone")):
+        event = {"hook_event_name": "PostToolUse", "cwd": str(root),
+                 "tool_input": {"skill": skill, "args": args}}
+        context = json.loads(answer(hook, event))["hookSpecificOutput"]["additionalContext"]
+        assert "recall unavailable: no change gone" in context, (args, context)
+        assert "dev-loop:" not in context, context
+
+
 def test_any_other_prompt_says_nothing(tmp_path: Path) -> None:
     hook, root = installed(tmp_path), project(tmp_path)
     for prompt in ("please run /dev-loop:plan me later", "/dev-loop:verify me", "/dev-loop:plan"):

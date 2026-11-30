@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 from test_neutral import check
+from test_dl_calls import plain
 
 PLUGIN = Path(__file__).resolve().parents[1]
 FILES = sorted((PLUGIN / "agents").glob("*.md")) + [PLUGIN / "skills/research/SKILL.md"]
@@ -13,7 +14,7 @@ MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
 
 
 def front(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
+    text = plain(path)
     assert text.startswith("---\n"), path
     return yaml.safe_load(text.split("---\n")[1])
 
@@ -40,14 +41,14 @@ def test_no_builder_rereads_claude_md_or_the_whole_pitfalls_file() -> None:
         if path.name not in {"builder.md", "builder-backend.md", "builder-frontend.md",
                              "review-fixer.md"}:
             continue
-        text = " ".join(path.read_text(encoding="utf-8").split())
+        text = " ".join(plain(path).split())
         assert "already in your context" in text, path.name
         assert "do not read the whole pitfalls file" in text, path.name
         assert "the pitfalls file (`knowledge.pitfalls`)" not in text, path.name
 
 
 def test_review_fixer_never_holds_a_loop_decision_for_a_person() -> None:
-    text = " ".join((PLUGIN / "agents/review-fixer.md").read_text(encoding="utf-8").split())
+    text = " ".join(plain(PLUGIN / "agents/review-fixer.md").split())
     assert "never hold a thread for a person to confirm" in text
     assert "dl record <change> pause" in text
     assert "a contract change, a product call, a guardrail" not in text
@@ -55,26 +56,26 @@ def test_review_fixer_never_holds_a_loop_decision_for_a_person() -> None:
 
 def test_builders_never_search_random_text_for_a_short_word() -> None:
     for name in ("builder", "builder-backend", "builder-frontend"):
-        text = " ".join((PLUGIN / f"agents/{name}.md").read_text(encoding="utf-8").split())
+        text = " ".join(plain(PLUGIN / f"agents/{name}.md").split())
         assert "compare the whole output" in text, name
         assert "random name" in text, name
 
 
 def test_reviewer_files_a_chance_failing_assertion_as_major() -> None:
-    text = " ".join((PLUGIN / "agents/code-reviewer.md").read_text(encoding="utf-8").split())
+    text = " ".join(plain(PLUGIN / "agents/code-reviewer.md").split())
     assert "random name is a major" in text
 
 
 def test_builders_commit_their_own_files_by_path() -> None:
     for name in ("builder", "builder-backend", "builder-frontend"):
-        text = " ".join((PLUGIN / f"agents/{name}.md").read_text(encoding="utf-8").split())
+        text = " ".join(plain(PLUGIN / f"agents/{name}.md").split())
         assert "by path" in text, name
         assert "never `git add -A`" in text, name
 
 
 def test_builders_say_which_new_tests_failed_first() -> None:
     for name in ("builder", "builder-backend", "builder-frontend"):
-        text = " ".join((PLUGIN / f"agents/{name}.md").read_text(encoding="utf-8").split())
+        text = " ".join(plain(PLUGIN / f"agents/{name}.md").split())
         assert "which new tests failed before the change" in text, name
         assert "is a pin" in text, name
 
@@ -87,6 +88,6 @@ def test_builders_carry_the_area_rules_and_the_spec_wins() -> None:
                "Read beyond the brief: <path> — <why>", "the spec wins",
                "Never run `dl records approve`", "are not \"beyond the brief\"")
     for name in ("builder", "builder-backend", "builder-frontend"):
-        text = " ".join((PLUGIN / f"agents/{name}.md").read_text(encoding="utf-8").split())
+        text = " ".join(plain(PLUGIN / f"agents/{name}.md").split())
         for needle in needles:
             assert needle in text, (name, needle)

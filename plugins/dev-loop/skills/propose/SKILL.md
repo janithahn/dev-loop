@@ -8,7 +8,7 @@ description: Draft a change proposal. Use whenever the user wants to add, build 
 If the idea or the problem it solves is missing, ask once for both, then go on.
 
 1. Slugify the idea into `<slug>` (lowercase, digits, hyphens).
-2. Run `dl propose <slug> --title "<title>"`. It adds a worktree on `branches.change_prefix<slug>`
+2. Run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" propose <slug> --title "<title>"`. It adds a worktree on `branches.change_prefix<slug>`
    from `origin/<branches.integration>` and writes `proposal.md` and `status.md` from the templates
    into `paths.changes/<slug>/` there. It prints the worktree path; work in that path from now on.
 3. Fill `proposal.md`: problem, proposed solution, scope (in and out), impact with a production

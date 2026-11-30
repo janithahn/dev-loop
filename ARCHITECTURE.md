@@ -14,6 +14,7 @@ plugins/dev-loop/
   .claude-plugin/plugin.json      the plugin manifest
   bin/dl, bin/dl-bootstrap        the launcher and the venv bootstrap
   bin/dl-python                   the Python every hook runs on: the venv's, once ready
+  bin/dl-hook                     where every hook but the bootstrap starts: none runs off dev-loop
   skills/<name>/SKILL.md          /dev-loop:<name>
   agents/<name>.md                agent types dev-loop:<name>
   hooks/                          hooks.json, the hook scripts, githooks/, the settings pane
@@ -30,6 +31,15 @@ the working directory, never from its own file's place. The project holds `dev-l
 change folders (`paths.changes`). Per-user state lives under `~/.claude/dev-loop/` (the context
 gate's controls) and `~/.dev-loop/` (the task cache). The plugin's venv lives in
 `${CLAUDE_PLUGIN_DATA}`.
+
+## Skills and agents call dl by its path
+
+The plugin's `bin` folder is not on every Bash call's PATH, so a skill or agent never calls a bare
+`dl`: it writes `"${CLAUDE_PLUGIN_ROOT}/bin/dl" <subcommand>`. Claude Code puts the plugin's folder
+in place of `${CLAUDE_PLUGIN_ROOT}` when it loads a plugin skill or agent, so the call runs from any
+folder. Fallback, where that text reaches a shell unreplaced (the variable is empty, the path is
+`/bin/dl`): run `dl` from PATH, or `bin/dl` under the plugin's install folder
+(`claude plugin list` shows it). `tests/test_dl_calls.py` refuses a bare call.
 
 ## Package map (`src/dev_loop`)
 
@@ -56,9 +66,16 @@ Only `records/record.py` writes a change's records.
 
 ## Hook map (`hooks/hooks.json`)
 
-Every command reaches its file through `${CLAUDE_PLUGIN_ROOT}`. Every Python hook runs through
+Every command reaches its file through `${CLAUDE_PLUGIN_ROOT}` and starts through `dl-hook`, the one
+check that the project uses dev-loop: with no `dev-loop.yaml` at the git top level of the hook's
+working folder (else in that folder) nor in `$CLAUDE_PROJECT_DIR` it exits 0 at once and says
+nothing, so a user-scope install acts only where the plugin is used. The one exception is
+`dl-bootstrap` in SessionStart: the venv belongs to the plugin, so it is built in every project
+(`/dev-loop:init` needs it). A law guard (`DL_GUARD`) whose ready venv cannot start refuses as D3
+says, never an exit Claude Code lets through. Every Python hook runs through
 `dl-python`: the venv's own interpreter (`venv/bin/python`, on Windows `venv/Scripts/python.exe`)
 once the bootstrap finished it, never a bare `python3`; before that, one stderr line and python3.
+A ready venv's interpreter is started once, with no run-proof first; only a fallback is proven.
 
 | Event | Matcher | Hook | What it does |
 |---|---|---|---|

@@ -102,11 +102,13 @@ def edit(work: Path, change: dict[str, Any]) -> None:
 def local(tmp_path: Path, env: dict[str, str]) -> Path:
     """F-LOCAL: F-HUB, `dl init --host local`, verify.steps {unit: "true"}, published.
 
-    The disk threshold is raised to 99% so the host machine's own disk never reddens a row.
+    The disk threshold is raised to 99% so the host machine's own disk never reddens a row;
+    size.production is set, so the size cap row is green (v0.4.25 A3).
     """
     work = f_hub(tmp_path, env)
     assert dl(work, env, "init", "--host", "local").code == 0
-    edit(work, {"verify": {"steps": {"unit": "true"}}, "cleanup": {"threshold_pct": 99}})
+    edit(work, {"verify": {"steps": {"unit": "true"}}, "cleanup": {"threshold_pct": 99},
+                "size": {"production": ["src/*"]}})
     git(work, env, "config", "--unset", "core.hooksPath")  # main is protected by pre-commit
     git(work, env, "add", "-A")
     git(work, env, "commit", "-qm", "dev loop")

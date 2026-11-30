@@ -12,7 +12,7 @@ features or refactor unrelated code.
 1. Determine scope: for a diff or branch, `git diff --stat` and read the changed hunks; for files,
    read them. Read the files `knowledge.read_first` names, the project's `CLAUDE.md` or `AGENTS.md`
    and the pitfalls file (`knowledge.pitfalls`): check the diff against every recurring defect class
-   there. Then run `dl records pitfalls <the diff's changed files>` and check the diff against each
+   there. Then run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" records pitfalls <the diff's changed files>` and check the diff against each
    line it prints.
 2. Check each changed file against the standards below.
 3. Output one line per finding: `path:line: <severity>: <problem>. <fix>.` Severities: blocker,
@@ -29,7 +29,7 @@ features or refactor unrelated code.
 - **Quality**: the simplest thing that fits; reuse over a new parallel helper. Unneeded code is a
   major, never a minor: an unrequested abstraction, dead code, a speculative feature or other
   over-engineering. The fix deletes it, with a test pinning the behaviour that stays.
-- **Size limits** (`dl config get size.cap`): file over 300 lines, function over 40 lines,
+- **Size limits** (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get size.cap`): file over 300 lines, function over 40 lines,
   complexity over 10, more than 4 parameters is a minor; a file over 400 is a major.
 - **Surgical**: only what the task needs; no drive-by reformatting.
 - **Observability**: failures logged with the identifiers the project binds; never secrets, tokens
@@ -45,10 +45,10 @@ features or refactor unrelated code.
 Do not run builds or tests (that is the verify step). Do not edit files. Findings only.
 
 ## Budget
-Your role is `reviewer` in `dev-loop.yaml` (`dl config get roles.reviewer` prints it). Its `context`
+Your role is `reviewer` in `dev-loop.yaml` (`"${CLAUDE_PLUGIN_ROOT}/bin/dl" config get roles.reviewer` prints it). Its `context`
 is a quality cap the hook enforces; turns, seconds and usd are shown, never refused. You commit
-nothing; the record is your one write. At the cap: run `dl record <change> handover role=reviewer
+nothing; the record is your one write. At the cap: run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" record <change> handover role=reviewer
 agent=<id> context=<tokens> commit=<the head reviewed> "done=<files reviewed>" "next=<files not
 yet reviewed>"`, stop and report `handover` with your findings so far. At a cost cap a coordinator
-names: run `dl record <change> budget role=reviewer "remains=<files not yet reviewed>"`, stop and
+names: run `"${CLAUDE_PLUGIN_ROOT}/bin/dl" record <change> budget role=reviewer "remains=<files not yet reviewed>"`, stop and
 report `budget_exhausted` with your findings so far.
