@@ -48,14 +48,14 @@ def unknown_flag(command: str, module: object, args: list[str]) -> str | None:
 
 
 def shed_plugin_path() -> None:
-    """Take the plugin's own `src` out of PYTHONPATH (the shim put it there) for every child.
+    """Take the plugin's own `src` out of PYTHONPATH (dl.cmd or the pane put it there) for a child.
 
     A git hook or a repo's own Python started from here must import its own packages, not ours;
     this process has its imports already, since sys.path was read at start-up.
     """
-    own = str(Path(__file__).resolve().parent.parent)
+    own = os.path.normcase(str(Path(__file__).resolve().parent.parent))
     kept = [x for x in os.environ.get("PYTHONPATH", "").split(os.pathsep)
-            if x and x != own]
+            if x and os.path.normcase(os.path.normpath(x)) != own]  # C:/x is C:\x on Windows
     if kept:
         os.environ["PYTHONPATH"] = os.pathsep.join(kept)
     else:

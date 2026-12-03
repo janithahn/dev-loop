@@ -537,3 +537,30 @@ Record it here, in the repository, not in chat or memory.
 - **Known limits:** as D19, and: push-guard does not see `\cd` or `c\d` as a move (the folder stays
   the one the command started in); rules-guard does not see `"bash" -c` or `$SHELL -c` as a shell,
   so single quotes there stay exempt from the raw `&` scan.
+
+### D21 - The launcher hands its source in through its own variable, never a PYTHONPATH join (2026-12-03)
+
+- **Context:** on Windows (Git Bash), `dl doctor`'s hook self-test and `dl ci size-cap` start a
+  nested `dl`, which failed with "No module named dev_loop": `shed_plugin_path` compared `C:/x/src`
+  with `C:\x\src` and kept it, and `bin/dl` joined PYTHONPATH with `:`, which a native Windows
+  Python does not split on. `dl ci hooks-selftest` ran hooks with `shell=True` (cmd.exe there).
+  Four review rounds each found another PYTHONPATH shape a separator join got wrong on some
+  Windows shell (a posix list, MSYS2's own posix Python, a relative first entry, arguments left
+  unconverted under `MSYS2_ARG_CONV_EXCL`).
+- **Decision:** `bin/dl` runs `DL_SRC="$root/src" exec "$py" -c "$run" "$@"`; `$run` pops
+  `DL_SRC`, puts it first on `sys.path` and runs `dev_loop` through `runpy.run_module(...,
+  run_name="__main__", alter_sys=True)`. The person's PYTHONPATH is never touched. `DL_SRC` is one
+  path, which Git Bash converts for a native program as it converted 0.4.25's PYTHONPATH.
+  `shed_plugin_path` compares normalised paths (it still serves `dl.cmd` and the settings pane,
+  which set PYTHONPATH). `dl ci hooks-selftest` runs each hook with `bash -c`, as Claude Code does.
+- **Alternatives:** choosing the separator from `uname` (wrong for MSYS2's own Python), asking the
+  Python for `os.pathsep` (one more interpreter start per call, and the user's list still had to
+  be converted by shape), passing `src` as an argument (not converted under
+  `MSYS2_ARG_CONV_EXCL`).
+- **Consequences:** the plugin's `src` comes before the working folder on `sys.path` (a `dev_loop`
+  folder there can no longer shadow it). Two tests that asserted the old `-m dev_loop` form word
+  for word assert the new form with the same intent (the venv's Python runs the `dev_loop`
+  module; `bin/dl` and `dl.cmd` run the same module).
+- **Known limits:** with `MSYS_NO_PATHCONV=1` exported, Git Bash converts nothing and a posix root
+  still fails, as in 0.4.25. The launcher's Windows conversion is tested with sh fakes on posix
+  only; no CI job runs Windows.

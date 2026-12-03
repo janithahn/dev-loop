@@ -4,6 +4,13 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.26]
+
+Windows fixes found while switching a project onto the plugin.
+
+- `dl doctor`'s hook self-test and `dl ci size-cap` work on Windows: a `dl` started by `dl` no longer fails with "No module named dev_loop". The plugin's own source is shed from PYTHONPATH whichever slash Windows spells it with, and the launcher hands its source to Python in a variable of its own, leaving your PYTHONPATH as the shell hands it on.
+- `dl ci hooks-selftest` runs each hook with bash, as Claude Code does, so it passes on Windows (it ran them through cmd.exe).
+
 ## [0.4.25]
 
 Fixes from seven real rows on a field project: existing configs are read, hooks act only where dev-loop is used, the review loop never stalls on its own verdict, and the guards refuse when in doubt.

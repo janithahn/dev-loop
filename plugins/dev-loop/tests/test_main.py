@@ -76,7 +76,9 @@ def test_launcher_uses_venv_python(tmp_path: Path) -> None:
     env = {**os.environ, "CLAUDE_PLUGIN_DATA": str(tmp_path), "CLAUDE_PLUGIN_ROOT": str(PLUGIN)}
     out = subprocess.run(["bash", str(PLUGIN / "bin" / "dl"), "x"], env=env,
                          capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "venv -m dev_loop x"
+    # the venv runs the dev_loop module, its source handed in as DL_SRC (v0.4.26)
+    assert out.startswith("venv -c ") and 'run_module("dev_loop"' in out
+    assert out.rstrip().endswith(" x")
 
 
 def test_new_files_are_neutral() -> None:

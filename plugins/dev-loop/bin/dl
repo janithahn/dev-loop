@@ -23,4 +23,10 @@ if [ -z "$py" ]; then
     "run $root/bin/dl-bootstrap" >&2
   exit 2
 fi
-PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m dev_loop "$@"
+# The source goes on sys.path through its own variable, never joined into PYTHONPATH: the person's
+# PYTHONPATH reaches Python untouched, so no ':' or ';' join can break it (a native Windows Python
+# splits on ';', every other on ':'). DL_SRC is one path, which Git Bash converts as it converted
+# 0.4.25's PYTHONPATH (it still does under MSYS2_ARG_CONV_EXCL); Python pops it for its children.
+run='import os, runpy, sys; sys.path.insert(0, os.environ.pop("DL_SRC"))
+runpy.run_module("dev_loop", run_name="__main__", alter_sys=True)'
+DL_SRC="$root/src" exec "$py" -c "$run" "$@"

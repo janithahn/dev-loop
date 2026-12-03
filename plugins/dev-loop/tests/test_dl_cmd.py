@@ -28,8 +28,11 @@ def test_dl_cmd_exists_with_crlf_endings() -> None:
 def test_dl_cmd_runs_the_same_entry_point_as_dl() -> None:
     sh = (BIN / "dl").read_text("utf-8")
     text = CMD.read_bytes().decode("ascii")
-    assert '-m dev_loop "$@"' in sh and "-m dev_loop %*" in text
-    assert '"$root/src' in sh and "%root%\\src" in text
+    # bin/dl hands its source in as DL_SRC (v0.4.26); dl.cmd still uses -m: one module
+    assert 'run_module("dev_loop", run_name="__main__", alter_sys=True)' in sh
+    assert 'DL_SRC="$root/src" exec' in sh
+    assert "-m dev_loop %*" in text
+    assert '"$root/src"' in sh and "%root%\\src" in text
     assert "plugins/data/dev-loop-dev-loop" in sh
     assert "plugins\\data\\dev-loop-dev-loop" in text
     assert "%venv%\\.ready" in text and "%venv%\\Scripts\\python.exe" in text

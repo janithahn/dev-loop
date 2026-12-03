@@ -96,9 +96,9 @@ def hooks_selftest(root: Path) -> int:
             for hook in group["hooks"]:
                 if "/hooks/" not in hook["command"]:
                     continue  # the venv bootstrap is not a hook under test
-                code = subprocess.run(hook["command"], shell=True, input=payload, cwd=root,  # noqa: S602
-                                      env=env, capture_output=True, text=True,
-                                      check=False).returncode
+                code = subprocess.run(["bash", "-c", hook["command"]], input=payload,  # noqa: S607
+                                      cwd=root, env=env, capture_output=True, text=True,
+                                      check=False).returncode  # as Claude Code runs a hook
                 failed += code not in (0, 2)  # 2 is the hook's answer; anything else a crash
                 print(f"{event} {tool}: exit {code}  {hook['command']}")
     return 1 if failed else 0
