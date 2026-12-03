@@ -74,8 +74,18 @@ def version() -> int:
     return 0
 
 
+def utf8_output() -> None:
+    """Print UTF-8 to a pipe or file too: Windows writes a redirected stream as cp1252, which
+    cannot hold the ≤ and → a project's guides carry (`dl review context` failed there)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)  # a replaced stream may not have it
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors=stream.errors)  # keep backslashreplace etc.
+
+
 def main(argv: list[str] | None = None) -> int:
     shed_plugin_path()
+    utf8_output()
     args = sys.argv[1:] if argv is None else argv
     if args[:1] and args[0] in HELP:
         print(f"usage: dl <subcommand> [-h] | dl --version; one of {', '.join(sorted(TABLE))}")

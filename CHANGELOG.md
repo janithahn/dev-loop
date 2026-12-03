@@ -4,6 +4,10 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.27]
+
+- Every `dl` command prints UTF-8, to a terminal, a pipe or a file. On Windows a redirected stream was cp1252, so `dl review context` failed on a guide holding `≤` or `→` and the review round stopped before it ran.
+
 ## [0.4.26]
 
 Windows fixes found while switching a project onto the plugin.
