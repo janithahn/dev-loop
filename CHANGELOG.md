@@ -4,6 +4,10 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.28]
+
+- `dl record ... round`: an assertion the integration branch itself changed is no longer read as one the fix cut. A PR that merged its integration branch between rounds was refused for an assertion the merge brought in.
+
 ## [0.4.27]
 
 - Every `dl` command prints UTF-8, to a terminal, a pipe or a file. On Windows a redirected stream was cp1252, so `dl review context` failed on a guide holding `≤` or `→` and the review round stopped before it ran.

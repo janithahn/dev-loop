@@ -70,6 +70,26 @@ def _diff(root: Path, spec: list[str], *revs: str) -> list[tuple[str, str]] | No
             if x[:1] in ("+", "-") and x[:3] not in ("+++", "---")]
 
 
+def _fix_base(root: Path, loaded: Any, anchor: str) -> str:  # noqa: ANN401
+    """What the fix is judged against: `anchor` with the integration point the PR has merged since
+    merged into it by git (merge-tree), so a merge of the integration branch is never read as the
+    fix, while a cut in a conflict's resolution, a commit or the working tree still is. `anchor`
+    itself when nothing was merged since, the integration branch already holds the fix (a merged
+    PR, a trunk push), git cannot merge the two cleanly (anywhere in the tree), or there is no
+    integration ref (git before 2.38 has no merge-tree --write-tree: the same fallback)."""
+    ref = f"{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
+    point = _git(root, "merge-base", ref, "HEAD")
+    if point.returncode != 0 or not point.stdout.strip():
+        return anchor
+    merged = point.stdout.strip()
+    if (_git(root, "merge-base", "--is-ancestor", merged, anchor).returncode == 0
+            or _git(root, "merge-base", "--is-ancestor", anchor, merged).returncode == 0):
+        return anchor  # nothing merged since, or the integration branch holds the fix itself
+    tree = _git(root, "merge-tree", "--write-tree", anchor, merged)
+    first = tree.stdout.split()[0] if tree.stdout.split() else ""
+    return first if tree.returncode == 0 and SHA.fullmatch(first) else anchor
+
+
 def _origin(root: Path, loaded: Any, first: str | None, anchor: str) -> str | None:  # noqa: ANN401
     """What the PR started from: its first reviewed head, else its merge-base with integration."""
     if first:
@@ -99,8 +119,9 @@ def _fix_tested(
     globs = list(loaded.get("size.production") or [])
     spec = [".", f":(exclude){loaded.get('paths.changes')}", ":(exclude)*.md",
             *(f":(exclude,glob){g}" for g in globs)]
-    rest = _diff(root, spec, anchor)
-    src = _diff(root, [f":(glob){g}" for g in globs], anchor) if globs else []
+    base = _fix_base(root, loaded, anchor)
+    rest = _diff(root, spec, base)
+    src = _diff(root, [f":(glob){g}" for g in globs], base) if globs else []
     if rest is None or src is None:
         print(f"dl record: note: cannot read the fix since {anchor[:12]}; its tests were not "
               "checked", file=sys.stderr)

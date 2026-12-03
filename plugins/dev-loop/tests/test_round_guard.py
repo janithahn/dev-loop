@@ -291,3 +291,141 @@ def test_fast_track_sees_a_moved_integration_branch(
     subprocess.run(["git", "-C", str(root), "fetch", "-q", "origin"], check=True)
     assert (root / "dev-loop.yaml").read_text(encoding="utf-8") == config  # untouched
     assert round_guard.fast_track(root) is True
+
+
+def hosted(root: Path, extra: dict[str, str] | None = None) -> str:
+    """A hosted project (no review-run records) whose integration ref holds FIRST: the fork."""
+    (root / "dev-loop.yaml").write_text(
+        "version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n"
+        'size:\n  production: ["src/**"]\n', encoding="utf-8")
+    make(root, "x")
+    fork = commit(root, FIRST | (extra or {}))
+    integration(root, fork)
+    return fork
+
+
+def integration_moves(root: Path, fork: str, files: dict[str, str], *, merge: bool) -> None:
+    """The integration branch commits `files` after the fork; the PR merges it when `merge`."""
+    git = [*GIT, "-C", str(root)]
+    subprocess.run([*git, "checkout", "-q", "-b", "integ", fork], check=True)
+    integration(root, commit(root, files))
+    subprocess.run([*git, "checkout", "-q", "-"], check=True)
+    if merge:
+        subprocess.run([*git, "merge", "-q", "--no-edit", "integ"], check=True)
+
+
+def round_2(anchor: str) -> list[str]:
+    pairs = [p for p in FIXED if p != "round=1" and not p.startswith("base=")]
+    return [*pairs, "round=2", f"base={anchor}"]
+
+
+def test_an_assertion_the_integration_branch_changed_is_no_cut_by_the_fix(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """v0.4.28: the PR merged the integration branch, which had reworded an assertion since the
+    fork: the merge brought that, the fix did not cut it. The fix cutting the assertion the
+    merge brought in is still refused."""
+    fork = hosted(root)
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration_moves(root, fork, {"tests/test_a.py": "def test_a():\n    assert run() == 2\n"},
+                      merge=True)
+    assert record.main(["x", "round", *round_2(anchor)]) == 0
+    commit(root, {"tests/test_a.py": "def test_a():\n    pass\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert run() == 2)" in capsys.readouterr().err
+
+
+def test_an_unmerged_integration_assertion_is_no_cut(root: Path) -> None:
+    """Review 1 blocker: the integration branch gained an assertion the PR has not merged."""
+    fork = hosted(root)
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration_moves(root, fork, {"tests/test_c.py": "def test_c():\n    assert y() == 1\n"},
+                      merge=False)
+    commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"
+                  "    assert other() > 0\n"})
+    assert record.main(["x", "round", *round_2(anchor)]) == 0
+
+
+def test_a_cut_matching_a_line_integration_dropped_elsewhere_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 1 major: integration drops line L in one file; the fix cuts the same L in another
+    that the fork already held."""
+    fork = hosted(root, {"tests/test_d.py": "def test_d():\n    assert run() == 1\n"})
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration_moves(root, fork, {"tests/test_a.py": "def test_a():\n    assert run() == 2\n"},
+                      merge=True)
+    commit(root, {"tests/test_d.py": "def test_d():\n    pass\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert run() == 1)" in capsys.readouterr().err
+
+
+def test_a_cut_in_a_conflict_resolution_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 2 major: a merge commit's conflict resolution that drops an assertion is the fix's."""
+    fork = hosted(root, {"tests/test_e.py": "def test_e():\n    assert e() == 1\n"
+                         "    assert f() == 1\n"})
+    anchor = commit(root, {"tests/test_e.py": "def test_e():\n    assert e() == 1  # pr\n"
+                           "    assert f() == 1\n"})
+    git = [*GIT, "-C", str(root)]
+    subprocess.run([*git, "checkout", "-q", "-b", "integ", fork], check=True)
+    integration(root, commit(root, {"tests/test_e.py": "def test_e():\n    assert e() == 2\n"
+                                    "    assert f() == 1\n"}))
+    subprocess.run([*git, "checkout", "-q", "-"], check=True)
+    subprocess.run([*git, "merge", "-q", "integ"], check=False, capture_output=True)
+    (root / "tests/test_e.py").write_text("def test_e():\n    assert e() == 2\n", "utf-8")
+    subprocess.run([*git, "add", "tests/test_e.py"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-edit"], check=True)
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert f() == 1)" in capsys.readouterr().err
+
+
+def test_an_uncommitted_cut_after_a_merge_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 2 minor: the working tree is part of the fix."""
+    fork = hosted(root)
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration_moves(root, fork, {"tests/test_a.py": "def test_a():\n    assert run() == 2\n"},
+                      merge=True)
+    (root / "tests/test_a.py").write_text("def test_a():\n    pass\n", "utf-8")
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert run() == 2)" in capsys.readouterr().err
+
+
+def test_source_a_merge_brought_needs_no_test_but_the_fix_own_does(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 2 minor: the needs-a-test check judges the fix's source, not a merge's."""
+    fork = hosted(root)
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration_moves(root, fork, {"src/a.py": "x = 3\n"}, merge=True)
+    assert record.main(["x", "round", *round_2(anchor)]) == 0
+    commit(root, {"src/b.py": "y = 1\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "source changed since" in capsys.readouterr().err
+
+
+def test_a_cut_the_integration_branch_already_holds_is_still_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 3 major: the fix was pushed to the integration branch (a trunk push, a completed
+    PR): the merged point holds the fix, so it is judged against the base itself."""
+    hosted(root)
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration(root, commit(root, {"tests/test_a.py": "def test_a():\n    pass\n"}))
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert run() == 1)" in capsys.readouterr().err

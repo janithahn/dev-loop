@@ -564,3 +564,30 @@ Record it here, in the repository, not in chat or memory.
 - **Known limits:** with `MSYS_NO_PATHCONV=1` exported, Git Bash converts nothing and a posix root
   still fails, as in 0.4.25. The launcher's Windows conversion is tested with sh fakes on posix
   only; no CI job runs Windows.
+
+### D22 - A round's fix is judged against its base with the merged integration point merged in (2026-12-03)
+
+- **Context:** `dl record ... round` refuses a round whose fix cut an assertion, or changed source
+  with no test, and read the fix as `git diff <base>`. After the PR merged its integration branch
+  between rounds, that diff held the integration branch's own changes: an assertion it reworded
+  read as cut, and the round was refused (found switching a project onto the plugin).
+- **Decision:** the fix is the net diff from `git merge-tree --write-tree <base> <point>` to the
+  working tree, where `<point>` is the merge-base of the integration ref and HEAD (the integration
+  commit the PR has merged). The base itself is used when nothing was merged since, the
+  integration branch already holds the fix (a merged PR, a trunk push), the virtual merge
+  conflicts or fails (git before 2.38), or there is no integration ref.
+- **Alternatives:** excusing lines the live integration ref dropped and demanding the ones it added
+  (refused a PR that had not merged them; let a cut through when the same text was dropped
+  elsewhere); the PR's own non-merge commits (no netting across commits; blind to a cut in a
+  conflict resolution).
+- **Consequences:** a merge of the integration branch is no longer read as the fix; a cut in a
+  conflict resolution, a commit or the working tree still is. An assertion the integration branch
+  added that the PR's merge adapts (say, to a renamed function) now reads as cut: the rule says an
+  integration assertion is only added to, so the round is refused until the PR adds the adapted
+  line beside it or a person pauses the thread.
+- **Known limits:** one conflict anywhere in the virtual merge returns the whole check to the base
+  (the original false refusal can come back then), and so does a base that reached the
+  integration branch before others changed it there; "the integration branch already holds the
+  fix" is read by commit ancestry, so a fix that landed as a squash, rebase or cherry-pick and was
+  then merged back is not seen as the fix; on a criss-cross history `merge-base` picks one base;
+  `merge-tree` leaves unreachable objects that `git gc` prunes.
