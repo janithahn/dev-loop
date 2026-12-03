@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dev-loop"
-version = "0.4.28"
+version = "0.4.29"
 description = "The dev loop's command line (`dl`), shared by the Claude Code plugin, githooks and CI."
 requires-python = ">=3.12"
 dependencies = ["pyyaml>=6"]

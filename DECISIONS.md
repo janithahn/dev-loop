@@ -585,9 +585,10 @@ Record it here, in the repository, not in chat or memory.
   added that the PR's merge adapts (say, to a renamed function) now reads as cut: the rule says an
   integration assertion is only added to, so the round is refused until the PR adds the adapted
   line beside it or a person pauses the thread.
-- **Known limits:** one conflict anywhere in the virtual merge returns the whole check to the base
-  (the original false refusal can come back then), and so does a base that reached the
-  integration branch before others changed it there; "the integration branch already holds the
+- **Known limits:** a base that reached the integration branch before others changed it there
+  returns the check to the base (the original false refusal can come back then); a file the
+  virtual merge conflicts on is judged against the base's own copy (since 0.4.29; before, one
+  conflict anywhere returned the whole check to the base); "the integration branch already holds the
   fix" is read by commit ancestry, so a fix that landed as a squash, rebase or cherry-pick and was
   then merged back is not seen as the fix; on a criss-cross history `merge-base` picks one base;
   `merge-tree` leaves unreachable objects that `git gc` prunes.

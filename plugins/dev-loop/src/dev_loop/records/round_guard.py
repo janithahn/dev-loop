@@ -5,6 +5,7 @@ lessons-logged count is the number of lesson records."""
 from __future__ import annotations
 
 import functools
+import os
 import re
 import subprocess
 import sys
@@ -73,10 +74,12 @@ def _diff(root: Path, spec: list[str], *revs: str) -> list[tuple[str, str]] | No
 def _fix_base(root: Path, loaded: Any, anchor: str) -> str:  # noqa: ANN401
     """What the fix is judged against: `anchor` with the integration point the PR has merged since
     merged into it by git (merge-tree), so a merge of the integration branch is never read as the
-    fix, while a cut in a conflict's resolution, a commit or the working tree still is. `anchor`
-    itself when nothing was merged since, the integration branch already holds the fix (a merged
-    PR, a trunk push), git cannot merge the two cleanly (anywhere in the tree), or there is no
-    integration ref (git before 2.38 has no merge-tree --write-tree: the same fallback)."""
+    fix, while a cut in a conflict's resolution, a commit or the working tree still is. A file
+    the two merge with a conflict is judged against `anchor`'s own copy (so a resolution's cut
+    shows), every other file against the merge. `anchor` itself when nothing was merged since,
+    the integration branch already holds the fix (a merged PR, a trunk push), git cannot merge or
+    write the tree, or there is no integration ref (git before 2.38 has no merge-tree
+    --write-tree: the same fallback)."""
     ref = f"{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
     point = _git(root, "merge-base", ref, "HEAD")
     if point.returncode != 0 or not point.stdout.strip():
@@ -85,9 +88,46 @@ def _fix_base(root: Path, loaded: Any, anchor: str) -> str:  # noqa: ANN401
     if (_git(root, "merge-base", "--is-ancestor", merged, anchor).returncode == 0
             or _git(root, "merge-base", "--is-ancestor", anchor, merged).returncode == 0):
         return anchor  # nothing merged since, or the integration branch holds the fix itself
-    tree = _git(root, "merge-tree", "--write-tree", anchor, merged)
-    first = tree.stdout.split()[0] if tree.stdout.split() else ""
-    return first if tree.returncode == 0 and SHA.fullmatch(first) else anchor
+    top = Path(_git(root, "rev-parse", "--show-toplevel").stdout.strip() or root)
+    # at the top: merge-tree names paths from the working folder, --index-info from the top
+    tree = subprocess.run(  # noqa: S603, S607 - git, with checked hex ids
+        ["git", "merge-tree", "--write-tree", "-z", anchor, merged], cwd=top,
+        capture_output=True, check=False)
+    parts = tree.stdout.split(b"\0")
+    head = parts[0].decode("ascii", "replace")
+    if tree.returncode not in (0, 1) or not SHA.fullmatch(head):
+        return anchor
+    if tree.returncode == 0:
+        return head
+    entries = parts[1:parts.index(b"", 1)] if b"" in parts[1:] else []
+    return _as_anchor_holds(top, head, entries) or anchor
+
+
+def _as_anchor_holds(top: Path, tree: str, entries: list[bytes]) -> str | None:
+    """`tree` with each conflicted path as the base holds it: merge-tree's stage-2 entry (the
+    base's side, following a rename), absent where it has none. Written through a scratch index,
+    paths on stdin as bytes; None when there is nothing to restore or git cannot."""
+    removed, ours = [], []
+    for entry in entries:
+        info, tab, path = entry.partition(b"\t")
+        fields = info.split(b" ")
+        if not tab or len(fields) != 3:  # noqa: PLR2004 - mode, object, stage
+            return None
+        removed.append(b"0 " + b"0" * 40 + b"\t" + path)
+        if fields[2] == b"2":
+            ours.append(fields[0] + b" " + fields[1] + b"\t" + path)
+    if not removed:
+        return None
+    stdin = b"".join(line + b"\0" for line in [*dict.fromkeys(removed), *ours])
+    with tempfile.TemporaryDirectory() as scratch:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        steps = [(["read-tree", tree], None), (["update-index", "-z", "--index-info"], stdin),
+                 (["write-tree"], None)]
+        done = [subprocess.run(  # noqa: S603, S607 - git, a scratch index
+            ["git", *args], cwd=top, env=env, input=data, capture_output=True, check=False)
+            for args, data in steps]
+    out = done[-1].stdout.decode("ascii", "replace").strip()
+    return out if all(d.returncode == 0 for d in done) and SHA.fullmatch(out) else None
 
 
 def _origin(root: Path, loaded: Any, first: str | None, anchor: str) -> str | None:  # noqa: ANN401

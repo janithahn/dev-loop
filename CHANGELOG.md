@@ -4,6 +4,10 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.29]
+
+- `dl record ... round` after a merge of the integration branch that had conflicts: the files that merged cleanly are judged against the merge, so the integration branch's own changes there are no longer read as the fix; a conflicted file is judged against the round's base, as before. In 0.4.28 one conflict anywhere sent the whole check back to the base.
+
 ## [0.4.28]
 
 - `dl record ... round`: an assertion the integration branch itself changed is no longer read as one the fix cut. A PR that merged its integration branch between rounds was refused for an assertion the merge brought in.

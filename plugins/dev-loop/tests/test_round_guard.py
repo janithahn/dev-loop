@@ -429,3 +429,90 @@ def test_a_cut_the_integration_branch_already_holds_is_still_refused(
         record.main(["x", "round", *round_2(anchor)])
     assert stop.value.code == 2
     assert "the fix cut an assertion (assert run() == 1)" in capsys.readouterr().err
+
+
+def test_a_conflict_elsewhere_still_excuses_what_the_merge_brought(root: Path) -> None:
+    """v0.4.29: the merge conflicted in another file; the integration branch's rewording of an
+    assertion in a clean file is still no cut by the fix (0.4.28 fell back to the base for all)."""
+    fork = hosted(root, {"tests/test_e.py": "def test_e():\n    assert e() == 1\n"})
+    anchor = commit(root, {"tests/test_e.py": "def test_e():\n    assert e() == 1  # pr\n"})
+    git = [*GIT, "-C", str(root)]
+    subprocess.run([*git, "checkout", "-q", "-b", "integ", fork], check=True)
+    integration(root, commit(root, {"tests/test_e.py": "def test_e():\n    assert e() == 2\n",
+                                    "tests/test_a.py": "def test_a():\n    assert run() == 2\n"}))
+    subprocess.run([*git, "checkout", "-q", "-"], check=True)
+    subprocess.run([*git, "merge", "-q", "integ"], check=False, capture_output=True)
+    (root / "tests/test_e.py").write_text("def test_e():\n    assert e() == 1  # pr\n"
+                                          "    assert e() == 2\n", "utf-8")
+    subprocess.run([*git, "add", "tests/test_e.py", "tests/test_a.py"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-edit"], check=True)
+    assert record.main(["x", "round", *round_2(anchor)]) == 0
+
+
+def test_a_cut_in_a_renamed_conflicted_file_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """v0.4.29 review 1: the integration branch renamed the file the PR edited; the conflict is at
+    the new path, and the base's copy (stage 2) is restored there, so the resolution's cut shows."""
+    fork = hosted(root, {"tests/test_r.py": "def test_r():\n    assert r() == 1\n"
+                         "    assert k() == 1\n"})
+    anchor = commit(root, {"tests/test_r.py": "def test_r():\n    assert r() == 1  # pr\n"
+                           "    assert k() == 1\n"})
+    git = [*GIT, "-C", str(root)]
+    subprocess.run([*git, "checkout", "-q", "-b", "integ", fork], check=True)
+    subprocess.run([*git, "mv", "tests/test_r.py", "tests/test_s.py"], check=True)
+    integration(root, commit(root, {"tests/test_s.py": "def test_r():\n    assert r() == 2\n"
+                                    "    assert k() == 1\n"}))
+    subprocess.run([*git, "checkout", "-q", "-"], check=True)
+    subprocess.run([*git, "merge", "-q", "integ"], check=False, capture_output=True)
+    (root / "tests/test_s.py").write_text("def test_r():\n    assert r() == 2\n", "utf-8")
+    subprocess.run([*git, "add", "-A", "tests"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-edit"], check=True)
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *round_2(anchor)])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert k() == 1)" in capsys.readouterr().err
+
+
+def kept_our_side(root: Path, project: Path) -> str:
+    """A hosted project at `project` (the repository top or a folder in it); the PR and the
+    integration branch change the same assertion line, the PR merges and keeps its own side.
+    Return the round's base."""
+    (project / "dev-loop.yaml").write_text(
+        "version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n"
+        'size:\n  production: ["src/**"]\n', encoding="utf-8")
+    make(project, "x")
+    lead = "" if project == root else f"{project.name}/"
+    name = f"{lead}tests/test_e.py"
+    fork = commit(root, {name: "def test_e():\n    assert e() == 1\n"})
+    integration(root, fork)
+    anchor = commit(root, {name: "def test_e():\n    assert e() == 1  # pr\n"})
+    git = [*GIT, "-C", str(root)]
+    subprocess.run([*git, "checkout", "-q", "-b", "integ", fork], check=True)
+    integration(root, commit(root, {name: "def test_e():\n    assert e() == 2\n"}))
+    subprocess.run([*git, "checkout", "-q", "-"], check=True)
+    subprocess.run([*git, "merge", "-q", "integ"], check=False, capture_output=True)
+    (root / name).write_text("def test_e():\n    assert e() == 1  # pr\n", "utf-8")
+    subprocess.run([*git, "add", name], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-edit"], check=True)
+    return anchor
+
+
+def test_a_resolution_keeping_our_side_is_no_cut(root: Path) -> None:
+    """Review 2: the conflicted file is judged against the base's copy, not the merge's markers
+    (which hold the integration side's line, so a no-op restore would refuse this round)."""
+    anchor = kept_our_side(root, root)
+    assert record.main(["x", "round", *round_2(anchor)]) == 0
+
+
+def test_a_project_in_a_repository_folder_restores_its_conflicted_files(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 2 major: from a folder, merge-tree named paths from there and --index-info from the
+    top, so the restore missed every conflicted file of a project in a repository folder."""
+    project = root / "svc"
+    project.mkdir()
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.chdir(project)
+    anchor = kept_our_side(root, project)
+    assert record.main(["x", "round", *round_2(anchor)]) == 0
