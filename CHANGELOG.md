@@ -4,6 +4,10 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.30]
+
+- `dl record ... round`: an assertion that pins a version and moved with it (`"v10"` to `"v11"`, the rest of the line the same) is kept, not cut. A PR whose check's version moved after a merge of the integration branch could record no round. A line with two or more version literals is still compared as written, and each moved line needs an added line of its own.
+
 ## [0.4.29]
 
 - `dl record ... round` after a merge of the integration branch that had conflicts: the files that merged cleanly are judged against the merge, so the integration branch's own changes there are no longer read as the fix; a conflicted file is judged against the round's base, as before. In 0.4.28 one conflict anywhere sent the whole check back to the base.

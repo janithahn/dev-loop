@@ -592,3 +592,7 @@ Record it here, in the repository, not in chat or memory.
   fix" is read by commit ancestry, so a fix that landed as a squash, rebase or cherry-pick and was
   then merged back is not seen as the fix; on a criss-cross history `merge-base` picks one base;
   `merge-tree` leaves unreachable objects that `git gc` prunes.
+
+### D23 - A moved version pin is no cut (2026-12-05)
+
+A project's check carries its version, and its tests pin it (`== ("v10", ...)`). When a merge of the integration branch brings the same check at a newer version, the PR's own version moves on and every pinning assertion moves with it. The round guard read that as a cut and refused the round and its lessons, with no way through but a stale assertion. A removed assertion now counts as kept when an added line equals it with each quoted version literal (`"v<n>"` or `'v<n>'`) masked, when the line holds exactly one such literal. A line with several is compared as written (masking both sides of `newer("v10", "v11")` would let it become the always-true `newer("v11", "v11")`), and each moved line takes one added line of its own (two pinned cases folded into one is a cut). Known limit: when the literal is the whole expected value, a containment or inequality check can loosen through it (`"v10" in out` to `"v1" in out`); the direction of the move is not checked either. The review reads those.

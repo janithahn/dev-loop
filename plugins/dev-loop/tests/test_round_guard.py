@@ -516,3 +516,91 @@ def test_a_project_in_a_repository_folder_restores_its_conflicted_files(
     monkeypatch.chdir(project)
     anchor = kept_our_side(root, project)
     assert record.main(["x", "round", *round_2(anchor)]) == 0
+
+
+PIN = 'def test_a():\n    assert (run().version, run().outcome) == ("{v}", "{o}")\n'
+
+
+def test_a_moved_version_pin_is_no_cut(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """0.4.30: the check's version moved after a merge, so its pinning assertion moved with it
+    ("v10" -> "v11"); the same assertion with another version literal is kept, not cut. A moved
+    expected value beside it is still a cut."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n')
+    base = commit(root, {"src/a.py": "x = 1\n", "tests/test_a.py": PIN.format(v="v10", o="red")})
+    integration(root, base)
+    ran(folder, 0, head=base)
+    commit(root, {"tests/test_a.py": PIN.format(v="v11", o="red")})
+    assert record.main(["x", "round", *FIXED]) == 0
+    commit(root, {"tests/test_a.py": PIN.format(v="v12", o="clear")})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2
+    assert 'the fix cut an assertion (assert (run().version, run().outcome) == ("v10", "red"' \
+        in capsys.readouterr().err
+
+
+def pinned(root: Path, text: str) -> Path:
+    """A project whose integration ref and first reviewed head hold tests/test_a.py as `text`."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n')
+    base = commit(root, {"src/a.py": "x = 1\n", "tests/test_a.py": text})
+    integration(root, base)
+    ran(folder, 0, head=base)
+    return folder
+
+
+def test_a_single_quoted_version_pin_moves_too(root: Path) -> None:
+    pinned(root, "def test_a():\n    assert run().version == 'v3'\n")
+    commit(root, {"tests/test_a.py": "def test_a():\n    assert run().version == 'v4'\n"})
+    assert record.main(["x", "round", *FIXED]) == 0
+
+
+def test_a_line_with_two_version_literals_is_compared_whole(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.30 review: masking both literals of `newer("v10", "v11")` hid a move to the always-true
+    `newer("v11", "v11")`. A line with several version literals is compared as written."""
+    pinned(root, 'def test_a():\n    assert not newer("v10", "v11")\n')
+    commit(root, {"tests/test_a.py": 'def test_a():\n    assert not newer("v11", "v11")\n'})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2
+    assert 'the fix cut an assertion (assert not newer("v10", "v11"))' in capsys.readouterr().err
+
+
+def test_two_pinned_lines_folded_into_one_is_a_cut(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.30 review: one added line kept every removed line it masked to, so two cases folded
+    into one passed. Each moved line needs its own added line."""
+    pinned(root, 'def test_a():\n    assert migrate("v1") == "ok"\n    assert migrate("v2") == "ok"\n')
+    commit(root, {"tests/test_a.py": 'def test_a():\n    assert migrate("v3") == "ok"\n'})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2
+    assert "the fix cut an assertion (assert migrate(" in capsys.readouterr().err
+
+
+def test_a_version_literal_cut_to_plain_text_is_a_cut(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.30 review 2: the mask was `"v"`, so `== "v10"` cut to `== "v"` matched it."""
+    pinned(root, 'def test_a():\n    assert run().version == "v10"\n')
+    commit(root, {"tests/test_a.py": 'def test_a():\n    assert run().version == "v"\n'})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2
+    assert 'the fix cut an assertion (assert run().version == "v10")' in capsys.readouterr().err
+
+
+def test_a_moved_file_dropping_a_pinned_case_is_a_cut(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.30 review 2: a line kept as written still counted toward a moved one, so moving the
+    file (every line dropped and added again) and dropping one pinned case passed."""
+    pinned(root, 'def test_a():\n    assert m("v1") == "ok"\n    assert m("v2") == "ok"\n')
+    (root / "tests" / "test_a.py").unlink()
+    commit(root, {"tests/test_b.py": 'def test_a():\n    assert m("v2") == "ok"\n'})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2
+    assert 'the fix cut an assertion (assert m("v1") == "ok")' in capsys.readouterr().err

@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,8 @@ from ..config import PROJECT, load, project_root
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
 CUT = re.compile(r"assert|expect\(")
+# A quoted version literal ("v10"): an assertion that pins a check's version moves with it.
+PIN = re.compile(r"([\"'])v\d+\1")
 Records = list[dict[str, Any]]
 
 
@@ -145,6 +148,27 @@ def _own(root: Path, origin: str | None, anchor: str, spec: list[str]) -> set[st
     return {text for sign, text in since or [] if sign == "+"}
 
 
+def _masked(line: str) -> str:
+    """`line` with its one quoted version literal masked; with none or several, as written."""
+    return PIN.sub("\0", line) if len(PIN.findall(line)) == 1 else line  # NUL: no diff text
+
+
+def _cut(rest: list[tuple[str, str]], added: set[str]) -> list[str]:
+    """The assertions `rest` drops and does not add back: as written, or with its one version
+    literal moved (D23), each such move taking an added line of its own."""
+    removed = {t for sign, t in rest if sign == "-"}
+    moved = Counter(_masked(t) for sign, t in rest if sign == "+" and t not in removed)
+    gone = []
+    for sign, text in rest:
+        if sign != "-" or not CUT.search(text) or text in added:
+            continue
+        if moved[_masked(text)]:
+            moved[_masked(text)] -= 1
+            continue
+        gone.append(text)
+    return gone
+
+
 def _fix_tested(
     root: Path, loaded: Any, asked: dict[str, Any], heads: tuple[str | None, str]  # noqa: ANN401
 ) -> None:
@@ -167,7 +191,7 @@ def _fix_tested(
               "checked", file=sys.stderr)
         return
     added = {text for sign, text in rest if sign == "+"}
-    gone = [t for sign, t in rest if sign == "-" and CUT.search(t) and t not in added]
+    gone = _cut(rest, added)
     gone = [] if first is None and asked.get("round") == 1 else gone
     origin = _origin(root, loaded, first, anchor) if gone else None
     if gone and (gone := [t for t in gone if t not in _own(root, origin, anchor, spec)]):
