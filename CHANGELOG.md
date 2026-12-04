@@ -4,6 +4,13 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.32]
+
+- The settings pane says when it could not read dl's answer, on each row, instead of showing the
+  rows blank as if unset.
+- CI's validation fails closed: a warnings count the script did not read every line of (a new
+  header or line format) is a failure, never "no warning".
+
 ## [0.4.31]
 
 Fixes found running a large project on the plugin, on Windows.

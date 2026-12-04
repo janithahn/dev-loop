@@ -203,3 +203,15 @@ test('a whole-call failure shows its stderr on every row', async ($, on) => {
   expect((await ui.find({ key: 'f-size.cap' }))?.props.value).toBe(bad)
   await ui.unmount()
 })
+
+
+test('an answer that is no JSON says so on each row, never blank', async ($, on) => {
+  seed(on, { text: '' }, [], {
+    answer: argv => (argv.includes('--json') ? { exitCode: 0, stdout: 'x', stderr: '' } : undefined),
+  })
+  const ui = await open($)
+
+  expect((await ui.find({ key: 'f-size.cap' }))?.props.value)
+    .toBe("could not read dl's answer (dl config get --json); press Re-check")
+  await ui.unmount()
+})
