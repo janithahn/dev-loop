@@ -122,3 +122,45 @@ def test_the_stray_commit_span_starts_at_the_named_base(
     assert ["git", "diff", "--numstat", "--no-renames", "origin/dev-loop/c0", "HEAD"] in (
         fake.commands)
     assert fake.created[0][1] == "trunk"
+
+
+def test_a_merge_head_with_no_merge_base_counts_from_its_first_parent(
+    project: Path, capfd: Out, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    """0.4.31: a CI checkout of a PR's merge commit with the target fetched shallow (the target
+    moved since the merge was built) shares no history with the fetched tip: "no merge base",
+    and the cap did not run. A merge HEAD's first parent is the target it merged into."""
+    git(project, "checkout", "-qb", "feature")
+    lines(project, "mine.py", 20)
+    git(project, "checkout", "-q", "main")
+    lines(project, "theirs.py", 30)
+    git(project, "merge", "-q", "--no-ff", "--no-edit", "feature")
+    git(project, "checkout", "-q", "--orphan", "moved")
+    lines(project, "moved.py", 5)
+    git(project, "checkout", "-q", "main")
+    monkeypatch.setenv("BUILD_REASON", "PullRequest")
+    assert steps.main(["size-cap", "--base", "moved"]) == 0
+    out = capfd.readouterr().out
+    assert "size cap: 20 production lines" in out
+    assert "no history with HEAD here; HEAD is a merge, so its first parent is the base" in out
+
+
+def test_a_local_merge_with_no_merge_base_is_not_run(
+    project: Path, capfd: Out, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    """0.4.31 review: outside a pull-request build a merge's first parent may be the branch itself
+    (the target merged into it), so its count and its cap would be the branch's own: not run."""
+    monkeypatch.delenv("BUILD_REASON", raising=False)
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    git(project, "checkout", "-qb", "feature")
+    lines(project, "mine.py", 20)
+    git(project, "checkout", "-q", "main")
+    lines(project, "theirs.py", 30)
+    git(project, "checkout", "-q", "feature")
+    git(project, "merge", "-q", "--no-ff", "--no-edit", "main")
+    assert git(project, "rev-parse", "HEAD^2")  # a real merge commit
+    git(project, "checkout", "-q", "--orphan", "moved")
+    lines(project, "moved.py", 5)
+    git(project, "checkout", "-q", "feature")
+    assert steps.main(["size-cap", "--base", "moved"]) == 1
+    assert "size cap: not run" in capfd.readouterr().err

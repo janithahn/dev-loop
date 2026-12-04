@@ -92,6 +92,7 @@ def _fix_base(root: Path, loaded: Any, anchor: str) -> str:  # noqa: ANN401
             or _git(root, "merge-base", "--is-ancestor", anchor, merged).returncode == 0):
         return anchor  # nothing merged since, or the integration branch holds the fix itself
     top = Path(_git(root, "rev-parse", "--show-toplevel").stdout.strip() or root)
+    top = top if top.is_dir() else root  # a Cygwin git names /cygdrive/...: not a folder here
     # at the top: merge-tree names paths from the working folder, --index-info from the top
     tree = subprocess.run(  # noqa: S603, S607 - git, with checked hex ids
         ["git", "merge-tree", "--write-tree", "-z", anchor, merged], cwd=top,

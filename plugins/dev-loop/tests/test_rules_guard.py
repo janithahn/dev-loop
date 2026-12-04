@@ -349,3 +349,27 @@ def test_a_project_without_the_key_costs_no_yaml_parse(tmp_path: Path) -> None:
         capture_output=True, text=True, check=False, timeout=30,
     )
     assert (done.returncode, done.stderr) == (0, "")
+
+
+def test_a_heredoc_body_with_an_apostrophe_is_data_not_words(tmp_path: Path) -> None:
+    """0.4.31: a commit message in a heredoc naming records.jsonl, with an apostrophe in it,
+    reached the word reader and crashed the guard (exit 1). A body is data; the redirect that
+    writes a record is still read."""
+    root = project(tmp_path)
+    message = "git commit -F - <<'EOF'\nthe change's records.jsonl stays\nEOF\n"
+    done = run({"tool_name": "Bash", "tool_input": {"command": message}}, root)
+    assert (done.returncode, done.stderr) == (0, "")
+    hand = "cat > .dev-loop/changes/c1/records.jsonl <<'EOF'\nit's\nEOF\n"
+    event = {"tool_name": "Bash", "cwd": str(root), "tool_input": {"command": hand}}
+    done = run(event, root)
+    assert done.returncode == 2 and "record writer" in done.stderr
+
+
+def test_a_heredoc_body_a_shell_runs_is_still_read(tmp_path: Path) -> None:
+    """0.4.31 review: dropping every heredoc body missed a write in a body bash runs."""
+    root = project(tmp_path)
+    for command in ("bash <<'EOF'\necho x > .dev-loop/changes/c1/records.jsonl\nEOF\n",
+                    "cat <<EOF\n$(echo x > .dev-loop/changes/c1/records.jsonl)\nEOF\n"):
+        event = {"tool_name": "Bash", "cwd": str(root), "tool_input": {"command": command}}
+        done = run(event, root)
+        assert done.returncode == 2 and "record writer" in done.stderr, command

@@ -46,18 +46,37 @@ export interface Extra {
 
 // The engine beneath: dl answers a value per key, the settings file is one string.
 export function seed(on: any, file: { text: string }, writes: string[], extra: Extra = {}) {
+  // One `config get --json k...` is answered from each key's own `config get k` answer.
+  const one = (argv: string[]): Ran => extra.answer?.(argv) ?? (argv[1] === 'status'
+    ? { exitCode: 0, stdout: 'chg: tasks 1/2; verify: not run', stderr: '' }
+    : argv[2] === 'set'
+      ? { exitCode: 1, stderr: 'dev-loop config: size.cap: a whole number in 50..1000', stdout: '' }
+      : { exitCode: 0, stdout: `value-of-${argv[3]}`, stderr: '' })
+  // `at`: where `get` sits in the argv (plain `dl`, or the win32 python and bash launches).
+  const batch = (argv: string[], at: number): Ran => {
+    const answers = argv.slice(at + 2).map(key => {
+      const ran = one([...argv.slice(0, at + 1), key])
+      const prefix = 'dev-loop config: '
+      const error = ran.stderr.trim()
+
+      return [key, ran.exitCode
+        ? { error: error.startsWith(prefix) ? error.slice(prefix.length) : error }
+        : { value: ran.stdout.trim() }]
+    })
+
+    return { exitCode: 0, stdout: JSON.stringify(Object.fromEntries(answers)), stderr: '' }
+  }
   on('process.run', (_: unknown, e: { argv: string[], init?: Run['init'] }) => {
     extra.calls?.push(e.argv)
     extra.runs?.push({ argv: e.argv, init: e.init })
     if (extra.failDl && e.argv[0] !== 'gh') return { deny: extra.failDl }
-
-    return {
-      value: extra.answer?.(e.argv) ?? (e.argv[1] === 'status'
-        ? { exitCode: 0, stdout: 'chg: tasks 1/2; verify: not run', stderr: '' }
-        : e.argv[2] === 'set'
-          ? { exitCode: 1, stderr: 'dev-loop config: size.cap: a whole number in 50..1000', stdout: '' }
-          : { exitCode: 0, stdout: `value-of-${e.argv[3]}`, stderr: '' }),
+    // A test's own answer sees the `--json` call first, so it can refuse or fail it whole.
+    const at = e.argv.indexOf('get')
+    if (at >= 0 && e.argv[at + 1] === '--json') {
+      return { value: extra.answer?.(e.argv) ?? batch(e.argv, at) }
     }
+
+    return { value: one(e.argv) }
   })
   on('fs.read', () => ({ value: file.text }))
   on('fs.write', (_: unknown, e: { text: string }) => {

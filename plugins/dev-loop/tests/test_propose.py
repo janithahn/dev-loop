@@ -229,3 +229,46 @@ def test_other_unseen_worktrees_are_not_pruned(repo: Path, capsys: pytest.Captur
     aside.rename(away)
     assert str(away) in git(repo, "worktree", "list")
     assert git(away, "branch", "--show-current") == "dev-loop/away"
+
+
+def test_a_checkout_inside_an_excluded_folder_is_not_carried(
+    repo: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """0.4.31: an excluded folder holding worktrees (`.claude/worktrees/`) was copied whole, every
+    nested checkout with it. Its plain files are carried; a folder that is a checkout is not."""
+    (repo / ".git" / "info" / "exclude").write_text("tools/\nwt/\n", encoding="utf-8")
+    (repo / "tools" / "inner" / "clone" / ".git").mkdir(parents=True)
+    (repo / "tools" / "inner" / "clone" / "big.bin").write_text("x", encoding="utf-8")
+    (repo / "tools" / "note.txt").write_text("n", encoding="utf-8")
+    git(repo, "worktree", "add", "-q", "-b", "side", str(repo / "wt" / "side"))
+    assert propose.main(["nested"]) == 0
+    tree = Path(capsys.readouterr().out.strip())
+    assert (tree / "tools" / "note.txt").read_text(encoding="utf-8") == "n"
+    assert not (tree / "tools" / "inner" / "clone").exists()
+    assert not (tree / "wt" / "side").exists()
+
+
+def test_propose_from_a_change_worktree_does_not_nest(
+    repo: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0.4.31: `dl propose` run inside a change's worktree put the next one under
+    `<that worktree>-wt/`; every change worktree sits beside the main checkout."""
+    assert propose.main(["first"]) == 0
+    first = Path(capsys.readouterr().out.strip())
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(first))
+    assert propose.main(["second"]) == 0
+    second = Path(capsys.readouterr().out.strip())
+    assert second.parent == first.parent
+    assert second.parent.name == f"{repo.name}-wt"
+
+
+def test_an_excluded_checkout_named_itself_is_not_carried(
+    repo: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """0.4.31 review: an exclude line naming the checkout itself (`wt/side/`) reaches carry() as
+    that folder, not its parent."""
+    (repo / ".git" / "info" / "exclude").write_text("wt/side/\n", encoding="utf-8")
+    git(repo, "worktree", "add", "-q", "-b", "side", str(repo / "wt" / "side"))
+    assert propose.main(["named"]) == 0
+    tree = Path(capsys.readouterr().out.strip())
+    assert not (tree / "wt" / "side").exists()

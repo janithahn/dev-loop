@@ -272,3 +272,17 @@ def test_build_parallel_is_a_positive_whole_number(tree: Tree, bad: object) -> N
     assert load(tree.root).get("build.parallel") == 4
     with pytest.raises(ValueError, match=r"^build\.parallel: "):
         validate(defaults() | {"build": {"parallel": bad}})
+
+
+def test_get_json_reads_many_keys_in_one_start(tree: Tree) -> None:
+    """0.4.31: the settings pane started dl once per row (16 Python starts, seconds each on
+    Windows). `get --json k1 k2` prints one object: each key's value as `get` renders it, or its
+    refusal, so one unknown key spoils no other."""
+    project(tree, "paths: {frozen: [a/**, b.md]}\n")
+    done = cli("get", "--json", "branches.integration", "paths.frozen", "size.nope", root=tree.root)
+    assert done.returncode == 0, done
+    assert json.loads(done.stdout) == {
+        "branches.integration": {"value": "main"},
+        "paths.frozen": {"value": "a/**\nb.md"},
+        "size.nope": {"error": "size.nope: unknown key"},
+    }

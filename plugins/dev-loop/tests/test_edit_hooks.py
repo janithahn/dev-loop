@@ -99,3 +99,28 @@ def test_a_missing_guard_script_is_a_config_problem_said_once(tmp_path: Path) ->
     assert "guard script nothere.sh not found; check gates.on_edit" in first.stderr
     assert "failed" not in first.stderr and first.stdout == ""
     silent(run("guard-on-edit.sh", tmp_path, edited))  # said once, then silent
+
+
+def test_post_edit_check_skips_a_file_outside_the_project(tmp_path: Path) -> None:
+    """0.4.31: a scratch script outside the project (`print()` in a throwaway) was flagged."""
+    (tmp_path / "proj").mkdir()
+    project(tmp_path / "proj", None)
+    scratch = tmp_path / "scratch.py"
+    scratch.write_text('print("x")\n', encoding="utf-8")
+    silent(run("post-edit-check.sh", tmp_path / "proj", scratch))
+    inside = tmp_path / "proj" / "b.py"
+    inside.write_text('print("x")\n', encoding="utf-8")
+    assert "[style]" in run("post-edit-check.sh", tmp_path / "proj", inside).stderr
+
+
+def test_post_edit_check_matches_a_project_path_spelled_another_way(tmp_path: Path) -> None:
+    """0.4.31 review: a payload's JSON escaping doubled Windows backslashes, so a file inside the
+    project read as outside it and every file was skipped. Doubled slashes and a trailing slash on
+    the project folder still match."""
+    (tmp_path / "proj").mkdir()
+    project(tmp_path / "proj", None)
+    inside = tmp_path / "proj" / "b.py"
+    inside.write_text('print("x")\n', encoding="utf-8")
+    doubled = Path(str(tmp_path).replace("/", "//") + "//proj//b.py")
+    trailing = Path(f"{tmp_path / 'proj'}/")
+    assert "[style]" in run("post-edit-check.sh", trailing, doubled).stderr

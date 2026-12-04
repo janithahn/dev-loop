@@ -160,3 +160,46 @@ test('a dl init Bash call reopens the pane only when its set of reds changes', a
   await $.tool.call({ tool: 'Bash', command: 'dl init', tool_use_id: 't2' })
   expect(opens.length).toBeGreaterThan(afterStart) // reopened on the changed set
 })
+
+
+test('one dl start reads every row, and the rows still show each value', async ($, on) => {
+  const calls: string[][] = []
+  seed(on, { text: '' }, [], { calls })
+  const ui = await open($)
+
+  expect(calls.filter(argv => argv[2] === 'get').length).toBe(1)
+  expect(calls.find(argv => argv[2] === 'get')?.[3]).toBe('--json')
+  expect((await ui.find({ key: 'f-size.cap' }))?.props.value).toBe('value-of-size.cap')
+  await ui.unmount()
+})
+
+
+// 0.4.31 review 2: each row shows what a lone `config get` printed, refusals and failures too.
+const json = (rows: object) => ({ exitCode: 0, stdout: JSON.stringify(rows), stderr: '' })
+const asJson = (answer: (argv: string[]) => object | undefined) =>
+  (argv: string[]) => (argv.includes('--json') ? answer(argv) as any : undefined)
+
+test('a refused key shows its refusal line and an empty value shows empty', async ($, on) => {
+  seed(on, { text: '' }, [], {
+    answer: asJson(() => json({
+      'size.cap': { error: 'size.cap: unknown key' }, 'size.advise': { value: '' },
+    })),
+  })
+  const ui = await open($)
+
+  expect((await ui.find({ key: 'f-size.cap' }))?.props.value)
+    .toBe('dev-loop config: size.cap: unknown key')
+  expect((await ui.find({ key: 'f-size.advise' }))?.props.value).toBe('')
+  await ui.unmount()
+})
+
+test('a whole-call failure shows its stderr on every row', async ($, on) => {
+  const bad = 'dev-loop config: dev-loop.yaml: bad YAML at line 3'
+  seed(on, { text: '' }, [], {
+    answer: asJson(() => ({ exitCode: 1, stdout: '', stderr: bad })),
+  })
+  const ui = await open($)
+
+  expect((await ui.find({ key: 'f-size.cap' }))?.props.value).toBe(bad)
+  await ui.unmount()
+})

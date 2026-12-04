@@ -79,3 +79,14 @@ def test_debt_counted(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out.splitlines()
     assert "follow-ups open: 0; debt open: 2" in out[1], out
     assert "debt open: 0" in out[0], out
+
+
+def test_a_done_change_asks_the_done_rule_once(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.31: a change with every task done asked the done rule twice (each asks git)."""
+    change(root, "alpha", tasks="### T1: a\n- Status: done\n", records=[])
+    asked: list[Path] = []
+    monkeypatch.setattr(status, "gaps", lambda folder: asked.append(folder) or ["x"])
+    assert status.main([]) == 0
+    assert len(asked) == 1 and "missing: x" in capsys.readouterr().out

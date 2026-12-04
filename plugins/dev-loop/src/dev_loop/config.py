@@ -296,12 +296,26 @@ def told(root: Path) -> Loaded:
     return config
 
 
+def got(config: Loaded, keys: list[str]) -> dict[str, dict[str, str]]:
+    """Each key's value as `get` renders it, or its refusal: one start for many keys."""
+    out: dict[str, dict[str, str]] = {}
+    for key in keys:
+        try:
+            out[key] = {"value": render(config.get(key))}
+        except KeyError as error:
+            out[key] = {"error": str(error.args[0])}
+    return out
+
+
 def main(argv: list[str]) -> int:
     try:
         root = project_root()
     except ValueError as error:
         say(f"dev-loop config: {error}")
         return 2
+    if argv[:2] == ["get", "--json"] and len(argv) > 2:  # noqa: PLR2004 - the command's arity
+        say(json.dumps(got(told(root), argv[2:])), error=False)
+        return 0
     if len(argv) == 2 and argv[0] == "get":  # noqa: PLR2004 - the command's arity
         config = told(root)
         try:
@@ -330,7 +344,8 @@ def main(argv: list[str]) -> int:
             Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
             / "settings.json"
         ))
-    say("usage: dl config get <dotted> | set <dotted> <value> | route <change> <task> | migrate")
+    say("usage: dl config get <dotted> | get --json <dotted>... | "
+        "set <dotted> <value> | route <change> <task> | migrate")
     return 2
 
 

@@ -280,3 +280,22 @@ def test_a_refused_record_puts_the_report_back(
     monkeypatch.setattr(verify, "write", refuse)
     assert verify.main(["c1"]) == 1
     assert (folder / "verify-report.md").read_text(encoding="utf-8") == before
+
+
+def test_the_report_is_written_with_lf_on_every_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0.4.31: on Windows the report was written in text mode, so every line ended CRLF and the
+    tracked file churned. The write names newline="\\n"; Linux cannot show the CRLF itself."""
+    folder = project(tmp_path, {"unit": "-c pass"})
+    seen: list[str | None] = []
+    real = Path.write_text
+
+    def spy(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        if self.name == "verify-report.md":
+            seen.append(kwargs.get("newline"))  # type: ignore[arg-type]
+        return real(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", spy)
+    run(folder)
+    assert seen and set(seen) == {"\n"}

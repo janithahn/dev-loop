@@ -604,3 +604,23 @@ def test_a_moved_file_dropping_a_pinned_case_is_a_cut(
         record.main(["x", "round", *FIXED])
     assert stop.value.code == 2
     assert 'the fix cut an assertion (assert m("v1") == "ok")' in capsys.readouterr().err
+
+
+def test_a_toplevel_python_cannot_open_falls_back_to_the_root(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0.4.31: a Cygwin git names its top as /cygdrive/...; Windows Python cannot run git there,
+    and the merge-tree step crashed. The project root is used instead."""
+    fork = hosted(root)
+    anchor = commit(root, {"tests/test_b.py": "def test_b():\n    assert other() == 1\n"})
+    integration_moves(root, fork, {"tests/test_a.py": "def test_a():\n    assert run() == 2\n"},
+                      merge=True)
+    real = round_guard._git
+
+    def cygwin(where: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        if args == ("rev-parse", "--show-toplevel"):
+            return subprocess.CompletedProcess(args, 0, "/cygdrive/nowhere/at/all\n", "")
+        return real(where, *args)
+
+    monkeypatch.setattr(round_guard, "_git", cygwin)
+    assert record.main(["x", "round", *round_2(anchor)]) == 0

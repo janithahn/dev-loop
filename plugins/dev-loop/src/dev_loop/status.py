@@ -55,7 +55,8 @@ def line(folder: Path) -> str:
         started = ", ".join(dict.fromkeys(t["part"] for t in tasks if t["status"] != "todo")
                             ) if untouched and tasks[0].get("part") else ""
         label = f" (part {started})" if started else ""
-        text += f"; done{label}" if not gaps(folder) else f"; missing: {', '.join(gaps(folder))}"
+        lacking = gaps(folder)  # once: each call asks git per change
+        text += f"; missing: {', '.join(lacking)}" if lacking else f"; done{label}"
     return text
 
 

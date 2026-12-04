@@ -9,7 +9,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from dev_loop.records import record
+import pytest
+from dev_loop.records import guide_scope, record
 from dev_loop.records.review_rules import END, START
 from test_neutral import check
 
@@ -82,3 +83,18 @@ def test_an_agents_md_guide_the_globs_name_is_no_source_either(tmp_path: Path) -
 
 def test_files_neutral() -> None:
     assert check([Path(__file__)]) == []
+
+
+def test_a_code_change_answers_stale_without_reading_a_guide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0.4.31: `dl status` took minutes on a large project: stale() read every changed guide at
+    both commits (two `git show` each) though one code change already answers it."""
+    root, head = verified(tmp_path, guide("- None."))
+    commit(root, GUIDE, guide("- L1: a lesson"))
+    commit(root, "src/a/x.py", "x = 2\n")
+    shown: list[str] = []
+    real = guide_scope._at
+    monkeypatch.setattr(guide_scope, "_at", lambda r, rev, p: shown.append(p) or real(r, rev, p))
+    assert record.stale(head, root) is True
+    assert shown == []

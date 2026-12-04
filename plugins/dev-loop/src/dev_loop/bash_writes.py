@@ -130,8 +130,9 @@ def comment_starts(command: str, at: int) -> bool:
     return command[at] == "#" and (not at or command[at - 1] in " \t\n;|&()<>")
 
 
-def words_only(command: str) -> str:
+def words_only(command: str, *, quotes: bool = False) -> str:
     """The command with each quoted string emptied and each heredoc body dropped: its words.
+    With `quotes`, a quoted string is kept as written (a path in quotes stays a path).
 
     A comment is dropped to the end of its line, and `$(( ))` or `(( ))` arithmetic reads as one
     word (its `<<` and `>` are no heredoc or redirect).
@@ -151,8 +152,9 @@ def words_only(command: str) -> str:
             out.append("0")
             at = end + 1
         elif char in "'\"" or command.startswith("$'", at):
-            out.append("''")
-            at = quote_end(command, at + (char == "$"), escapes=char == "$") + 1
+            end = quote_end(command, at + (char == "$"), escapes=char == "$") + 1
+            out.append(command[at:end] if quotes else "''")
+            at = end
         elif heredoc:
             opened.append(heredoc)
             out.append("<<''")
@@ -223,8 +225,16 @@ def lone(command: str, at: int) -> bool:
 
 
 def split(command: str) -> Iterator[tuple[list[str], list[str]]]:
-    """Yield each simple command's words and redirect targets."""
-    lexer = lex(command)
+    """Yield each simple command's words and redirect targets.
+
+    A command whose words cannot be read whole (an apostrophe in a heredoc body, a commit
+    message) is read again with its heredoc bodies dropped, quoted text kept. A body a shell runs
+    (`bash <<EOF`) is read as words whenever the whole command can be.
+    """
+    try:
+        lexer: list[str] = list(lex(command))
+    except ValueError:
+        lexer = list(lex(words_only(command, quotes=True)))
     words: list[str] = []
     targets: list[str] = []
     redirect = False

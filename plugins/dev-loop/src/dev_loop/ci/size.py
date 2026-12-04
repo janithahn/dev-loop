@@ -143,6 +143,32 @@ def held_size(root: Path, base: str, tmp: Path) -> tuple[dict[str, Any], str]:
         f"the default cap: {stricter['cap']}; globs from the working tree")
 
 
+def numstat(root: Path, base: str) -> subprocess.CompletedProcess[str]:
+    fork = f"{base}...HEAD"  # from the merge base: what the base gained since is not ours
+    return subprocess.run(["git", "diff", "--numstat", "--no-renames", fork],  # noqa: S607
+                          cwd=root, capture_output=True, text=True, check=False)
+
+
+def pull_request_build() -> bool:
+    """True in a CI build of a pull request, whose HEAD is the PR merged into its target."""
+    return (os.environ.get("BUILD_REASON") == "PullRequest"
+            or os.environ.get("GITHUB_EVENT_NAME") in {"pull_request", "pull_request_target"})
+
+
+def fork_diff(root: Path, base: str) -> tuple[str, subprocess.CompletedProcess[str]]:
+    """The base the count runs from and its diff. In a pull-request build the merge ref with the
+    base fetched shallow (it moved since the merge was built) has no merge base with it: the
+    merge's first parent, the target it merged into, is the base then. Anywhere else a merge's
+    first parent may be the branch itself (a merge of the target into it): not run."""
+    diff = numstat(root, base)
+    if not diff.returncode or "no merge base" not in diff.stderr or not pull_request_build() \
+            or not git(root, "rev-parse", "--verify", "--quiet", "HEAD^2"):
+        return base, diff
+    print(f"size cap: {base} shares no history with HEAD here; HEAD is a merge, so its first "
+          "parent is the base", flush=True)
+    return "HEAD^1", numstat(root, "HEAD^1")
+
+
 def size_cap(root: Path, base: str) -> int:
     """Judge merge-base(base, HEAD)..HEAD by the base's size section: a PR cannot raise its cap.
 
@@ -152,9 +178,7 @@ def size_cap(root: Path, base: str) -> int:
     if mine.error:
         print(f"size cap: not run, {mine.error}", file=sys.stderr)
         return 1
-    fork = f"{base}...HEAD"  # from the merge base: what the base gained since is not ours
-    diff = subprocess.run(["git", "diff", "--numstat", "--no-renames", fork],  # noqa: S607
-                          cwd=root, capture_output=True, text=True, check=False)
+    base, diff = fork_diff(root, base)
     if diff.returncode:
         print(f"size cap: not run, git diff {base} failed: {diff.stderr.strip()}", file=sys.stderr)
         return 1

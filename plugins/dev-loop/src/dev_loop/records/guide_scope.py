@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 from .review_rules import END, START, guides
@@ -28,14 +29,15 @@ def _prose(text: str) -> str:
     return " ".join(BLOCK.sub(" ", text).split())  # the block and the blank lines around it out
 
 
-def source(root: Path, head: str, paths: list[str]) -> list[str]:
-    """Return the paths (top-relative, changed since `head`) that count as source changes."""
-    found = []
+def source(root: Path, head: str, paths: list[str]) -> Iterator[str]:
+    """Yield the paths (top-relative, changed since `head`) that count as source changes: every
+    path that is no guide first, so a caller asking whether any does stops before a guide is read
+    (two `git show` each)."""
     named = {guide.relative_to(root).as_posix() for guide in guides(root)}  # AGENTS.md too
-    for path in paths:
-        if path.endswith("CLAUDE.md") or path in named:
-            old, new = _at(root, head, path), _at(root, "HEAD", path)
-            if old is not None and new is not None and START in new and _prose(old) == _prose(new):
-                continue
-        found.append(path)
-    return found
+    guide = [path.endswith("CLAUDE.md") or path in named for path in paths]
+    yield from (path for path, is_guide in zip(paths, guide) if not is_guide)
+    for path in (path for path, is_guide in zip(paths, guide) if is_guide):
+        old, new = _at(root, head, path), _at(root, "HEAD", path)
+        if old is not None and new is not None and START in new and _prose(old) == _prose(new):
+            continue
+        yield path

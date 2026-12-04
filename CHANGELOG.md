@@ -4,6 +4,28 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.31]
+
+Fixes found running a large project on the plugin, on Windows.
+
+- `dl propose` never copies a checkout (a worktree or clone) into the new worktree: an excluded
+  folder holding worktrees was copied whole, gigabytes at a time. Change worktrees sit beside the
+  main checkout; run inside a change worktree, the next one nested under it.
+- `dl status` asks the done rule once per change and stops at the first changed code path: 3 min
+  37 s to 39 s on a project with 449 changes, the same output.
+- The settings pane starts `dl` once for all its rows (`dl config get --json <keys>...`, new), runs
+  doctor, status and the version beside it, and its 30 s tick re-reads the rows only: the live
+  status and the setup rows refresh on open, Re-check and each save.
+- `dl ci size-cap` in a pull-request build counts from the merge's first parent when the target
+  was fetched too shallow to share a merge base; anywhere else that is still "not run".
+- The rules guard no longer crashes on a command whose heredoc body holds a lone quote (an
+  apostrophe in a commit message); a body a shell runs is still read.
+- `dl verify` writes its report with LF line endings on Windows too.
+- The post-edit check skips files outside the project (a scratch script).
+- `dl record`'s round guard runs at the project root when git names a top folder Python cannot
+  open (a Cygwin git).
+- CI: validation is strict but for the bin/ warning a newer validator adds (DECISIONS D24).
+
 ## [0.4.30]
 
 - `dl record ... round`: an assertion that pins a version and moved with it (`"v10"` to `"v11"`, the rest of the line the same) is kept, not cut. A PR whose check's version moved after a merge of the integration branch could record no round. A line with two or more version literals is still compared as written, and each moved line needs an added line of its own.

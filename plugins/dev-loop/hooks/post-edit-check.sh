@@ -13,8 +13,19 @@ if [ -z "$paths" ]; then
 fi
 [ -z "$paths" ] && exit 0
 
+# A file outside the project (a scratch script) is not the project's code: skipped. Compared
+# with / and in lower case, as Windows spells the same folder either way.
+# A payload's JSON escaping doubles each backslash: slashes are squeezed, and an MSYS /c/ is c:/.
+norm() {
+  printf '%s' "$1" | tr '\\' '/' | tr -s '/' | tr '[:upper:]' '[:lower:]' \
+    | sed -e 's#^/\([a-z]\)/#\1:/#' -e 's#/$##'
+}
+proj="$(norm "${CLAUDE_PROJECT_DIR:-}")"
 warnings="$(for f in $paths; do
   [ -f "$f" ] || continue
+  if [ -n "$proj" ]; then
+    case "$f" in /*|[A-Za-z]:*) case "$(norm "$f")" in "$proj"/*) ;; *) continue ;; esac ;; esac
+  fi
   lines="$(wc -l < "$f" 2>/dev/null | tr -d ' ')"
   case "$f" in
     *.py|*.ts|*.tsx)

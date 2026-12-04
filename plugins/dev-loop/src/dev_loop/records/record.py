@@ -241,7 +241,7 @@ def stale(head: str, root: Path | None = None) -> bool:
     skip = f":(exclude){changes_dir(root).relative_to(root).as_posix()}"
     argv = ["git", "diff", "--name-only", "-z", head, "HEAD", "--", ".", skip]
     done = subprocess.run(argv, cwd=root, capture_output=True, text=True, check=False)
-    return done.returncode != 0 or bool(source(root, head, done.stdout.split("\0")[:-1]))
+    return done.returncode != 0 or any(source(root, head, done.stdout.split("\0")[:-1]))
 
 
 def record_lines(path: Path) -> list[str]:

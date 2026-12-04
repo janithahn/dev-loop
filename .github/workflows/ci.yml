@@ -21,8 +21,8 @@ jobs:
       - name: Validate the plugin and the marketplace
         run: |
           if npm install -g @anthropic-ai/claude-code; then
-            claude plugin validate plugins/dev-loop --strict
-            claude plugin validate . --strict
+            bash tools/validate.sh plugins/dev-loop
+            bash tools/validate.sh .
           else
             echo "claude CLI not installable: the manifest shape was checked by test_versions.py"
           fi

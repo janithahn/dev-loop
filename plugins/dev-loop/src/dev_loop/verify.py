@@ -147,7 +147,7 @@ def publish(root: Path, report: Path, added: str, record: dict[str, str]) -> boo
     """Write the section, then the record; a refused record puts the report back as it was."""
     before = text_of(report) if report.is_file() else None
     try:
-        report.write_text((before or "") + added, encoding="utf-8")
+        report.write_text((before or "") + added, encoding="utf-8", newline="\n")
     except OSError as error:
         print(f"dl verify: cannot write {report}: {error}", file=sys.stderr)
         return False
@@ -157,7 +157,7 @@ def publish(root: Path, report: Path, added: str, record: dict[str, str]) -> boo
         if before is None:
             report.unlink()
         else:
-            report.write_text(before, encoding="utf-8")
+            report.write_text(before, encoding="utf-8", newline="\n")
         lock = changes_dir(root) / ".record.lock"
         held = isinstance(error, TimeoutError)
         print(f"dl verify: refused: {f'the record lock is held ({lock})' if held else error}",

@@ -62,12 +62,27 @@ def fetch(root: Path, remote: str, integration: str) -> None:
         raise ValueError(lines[-1] if lines else "git failed")
 
 
+def main_tree(root: Path) -> Path:
+    """`root` as the main checkout holds it: a change worktree's own worktrees sit beside the
+    main checkout, never under `<that worktree>-wt/`. `root` itself when git cannot say."""
+    top = git_lines(root, "rev-parse", "--show-toplevel")
+    first = git_lines(root, "worktree", "list", "--porcelain")[:1]
+    if not top or not first:
+        return root
+    try:
+        inside = root.resolve().relative_to(Path(top[0]).resolve())
+    except ValueError:
+        return root
+    return Path(first[0].removeprefix("worktree ")) / inside
+
+
 def worktree(root: Path, branch: str, base: str | None, slug: str) -> Path:
     """Add a worktree on a new branch from base, or on the existing branch when base is None.
 
     The existing branch is added with --force: its only entry is a prunable one (see `held`).
     """
-    path = root.parent / f"{root.name}-wt" / slug
+    home = main_tree(root)
+    path = home.parent / f"{home.name}-wt" / slug
     start = ["-b", branch, str(path), base] if base else ["--force", str(path), branch]
     done = subprocess.run(["git", "worktree", "add", *start], cwd=root,
                           capture_output=True, text=True, check=False)
@@ -112,6 +127,11 @@ def change_tree(root: Path, branch: str, branches: dict[str, str], slug: str) ->
     return worktree(root, branch, f"{remote}/{integration}", slug)
 
 
+def checkouts(folder: str, names: list[str]) -> list[str]:
+    """The entries of `folder` that are a checkout (a worktree, a clone): never carried."""
+    return [n for n in names if (Path(folder, n) / ".git").exists()]
+
+
 def carry(root: Path, tree: Path) -> list[str]:
     """Copy the files kept local in root (skip-worktree, info/exclude) into the new worktree."""
     skipped = [x[2:] for x in git_lines(root, "ls-files", "-v") if x.startswith("S ")]
@@ -121,11 +141,11 @@ def carry(root: Path, tree: Path) -> list[str]:
     carried = []
     for name in [*skipped, *excluded]:
         source, target = root / name, tree / name
-        if not source.exists():
+        if not source.exists() or (source / ".git").exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir():
-            shutil.copytree(source, target, dirs_exist_ok=True)
+            shutil.copytree(source, target, dirs_exist_ok=True, ignore=checkouts)
         else:
             shutil.copy2(source, target)
         carried.append(name)

@@ -20,7 +20,7 @@ PLUGIN = ROOT / "plugins/dev-loop/.claude-plugin/plugin.json"
 MARKET = ROOT / ".claude-plugin/marketplace.json"
 PYPROJECT = ROOT / "pyproject.toml"
 CI = ROOT / ".github/workflows/ci.yml"
-RELEASE = "0.4.30"
+RELEASE = "0.4.31"
 
 
 def normal(version: str) -> str:
@@ -80,5 +80,7 @@ def test_ci_workflow() -> None:
     assert python["with"]["python-version"] == "3.12"
     assert "pip install -e ." in text
     assert "pytest plugins/dev-loop/tests" in text
-    assert "claude plugin validate plugins/dev-loop --strict" in text
+    # D24: strict but for the known bin/ warning, held by tools/validate.sh (test_validate_script.py)
+    assert "bash tools/validate.sh plugins/dev-loop" in text
+    assert "bash tools/validate.sh ." in text
     assert check([CI, Path(__file__)]) == []

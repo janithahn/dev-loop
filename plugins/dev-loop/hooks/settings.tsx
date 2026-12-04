@@ -44,7 +44,8 @@ async function findLaunch($: EngineInterface): Promise<string> {
 }
 
 // A dl that cannot start is said once, in the banner, not as every row's value.
-const dl = ($: EngineInterface, ...argv: string[]) =>
+// An argv array, never spread beside `$`: the engine refuses `$` in a call with a spread.
+const dl = ($: EngineInterface, argv: string[]) =>
   (launch ? $.process.run([...launch.argv, ...argv], { env: launch.env })
     : Promise.reject(new Error(NOT_BUILT))).catch(async (error: unknown) => {
     const startError = String((error as Error)?.message ?? error) || 'no reason given'
@@ -53,24 +54,59 @@ const dl = ($: EngineInterface, ...argv: string[]) =>
     return { exitCode: 1, stdout: '', stderr: '', started: false }
   })
 
-// `dl doctor --json` only, so session.start can decide auto-open without the full refresh.
-async function loadSetup($: EngineInterface): Promise<SetupRow[]> {
+async function locate($: EngineInterface): Promise<void> {
   const platform = await findLaunch($)
   await update($, view, v => ({ ...v, platform, startError: '' }))
-  const ran = await dl($, 'doctor', '--json')
+}
+
+async function doctor($: EngineInterface): Promise<SetupRow[]> {
+  const ran = await dl($, ['doctor', '--json'])
   const setup = parseRows(ran.exitCode === 0 ? ran.stdout : '')
   await update($, view, v => ({ ...v, setup }))
 
   return setup
 }
 
-async function refresh($: EngineInterface): Promise<void> {
-  await loadSetup($)
-  const values: Record<string, string> = {}
-  for (const key of [...ROWS, ...SHOWN, FAST, BRIEFS, PROVIDER]) {
-    const ran = await dl($, 'config', 'get', key)
-    values[key] = 'started' in ran ? '' : (ran.exitCode ? ran.stderr : ran.stdout).trim()
+// `dl doctor --json` only, so session.start can decide auto-open without the full refresh.
+async function loadSetup($: EngineInterface): Promise<SetupRow[]> {
+  await locate($)
+
+  return doctor($)
+}
+
+const KEYS = [...ROWS, ...SHOWN, FAST, BRIEFS, PROVIDER]
+
+// Every row in one dl start (`config get --json`): a start costs seconds on Windows. A key dl
+// refuses shows its refusal line, as a lone `config get` printed it.
+async function readValues($: EngineInterface): Promise<Record<string, string>> {
+  const ran = await dl($, ['config', 'get', '--json', ...KEYS])
+  let got: Record<string, { value?: string, error?: string }> = {}
+  try {
+    got = ran.exitCode === 0 ? JSON.parse(ran.stdout) : {}
+  } catch {
+    got = {}
   }
+  const failed = 'started' in ran ? '' : ran.stderr.trim()
+  const shown = (key: string) => {
+    const one = got[key]
+    if (one?.error !== undefined) return `dev-loop config: ${one.error}`
+
+    return (one?.value ?? failed).trim()
+  }
+
+  return Object.fromEntries(KEYS.map(key => [key, shown(key)]))
+}
+
+// Open and Re-check run all of it at once; the 30 s tick re-reads the rows only, since doctor
+// and status take tens of seconds on a large project.
+async function refresh($: EngineInterface, full = true): Promise<void> {
+  if (full) await locate($)
+  const [values, status, ran] = await Promise.all([
+    readValues($),
+    full ? dl($, ['status']) : undefined,
+    full ? dl($, ['--version']) : undefined,
+    full ? doctor($) : undefined,
+  ])
   // Exit code only: `gh auth status` may print the token, so its output is dropped unread.
   if (values[PROVIDER] === 'github') {
     const gh = await $.process.run(['gh', 'auth', 'status']).catch(() => ({ exitCode: 1 }))
@@ -79,12 +115,13 @@ async function refresh($: EngineInterface): Promise<void> {
   const env = await readEnv($)
   values[ENDPOINT] = env[ENDPOINT] ?? ''
   values[ATTRS] = env[ATTRS] ?? ''
-  const status = await dl($, 'status')
-  const live = status.exitCode === 0 && status.stdout.trim() ? status.stdout.trim() : 'not run'
-  const version = /^dl (\S+)/.exec((await dl($, '--version')).stdout)?.[1] ?? ''
   // Presence only: the value is never kept, drawn or sent anywhere.
   const hasHeader = (await $.env.get('OTEL_EXPORTER_OTLP_HEADERS')) !== undefined
-  await update($, view, v => ({ ...v, values, live, version, hasHeader, telemetry: isOn(env) }))
+  await update($, view, v => ({ ...v, values, hasHeader, telemetry: isOn(env) }))
+  if (!status || !ran) return
+  const live = status.exitCode === 0 && status.stdout.trim() ? status.stdout.trim() : 'not run'
+  const version = /^dl (\S+)/.exec(ran.stdout)?.[1] ?? ''
+  await update($, view, v => ({ ...v, live, version }))
 }
 
 const say = ($: EngineInterface, note: string) => update($, view, v => ({ ...v, note }))
@@ -107,7 +144,7 @@ async function save($: EngineInterface, id: string): Promise<void> {
   const isEnv = id.startsWith('OTEL_')
   if (isEnv) await patchEnv($, { [id]: draft || null })
   else {
-    const ran = await dl($, 'config', 'set', id, draft)
+    const ran = await dl($, ['config', 'set', id, draft])
     if ('started' in ran) return // the banner says why
     if (ran.exitCode) {
       // The refusal line, under its row, kept with the draft.
@@ -141,7 +178,7 @@ async function openPane($: EngineInterface): Promise<void> {
   await refresh($)
   timer?.cancel()
   // Each tick re-reads, and ends a row's brief "Saved" mark.
-  timer = $.clock.every(30_000, () => void refresh($).then(() =>
+  timer = $.clock.every(30_000, () => void refresh($, false).then(() =>
     update($, view, v => ({ ...v, saved: '' }))))
   await $.ui.open({ id: ID, title: TITLE })
 }
