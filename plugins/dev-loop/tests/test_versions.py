@@ -20,7 +20,7 @@ PLUGIN = ROOT / "plugins/dev-loop/.claude-plugin/plugin.json"
 MARKET = ROOT / ".claude-plugin/marketplace.json"
 PYPROJECT = ROOT / "pyproject.toml"
 CI = ROOT / ".github/workflows/ci.yml"
-RELEASE = "0.4.32"
+RELEASE = "0.4.33"
 
 
 def normal(version: str) -> str:

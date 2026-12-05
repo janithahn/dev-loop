@@ -624,3 +624,59 @@ def test_a_toplevel_python_cannot_open_falls_back_to_the_root(
 
     monkeypatch.setattr(round_guard, "_git", cygwin)
     assert record.main(["x", "round", *round_2(anchor)]) == 0
+
+
+def moved(root: Path, before: str, after: str) -> int:
+    """Record a round whose fix turned the one test line `before` into `after`; exit code."""
+    pinned(root, f"def test_a():\n    {before}\n")
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {after}\n"})
+    try:
+        return record.main(["x", "round", *FIXED])
+    except SystemExit as stop:
+        return int(stop.code or 0)
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    # 0.4.33: a headline set id and a bare revision move with the version they pin
+    ('assert HEADLINE_VERSION == "h18"  # h18 (checks v11) came after',
+     'assert HEADLINE_VERSION == "h19"  # h18 (checks v11) came after'),
+    ("assert params.revision == 81", "assert params.revision == 83"),
+    ("assert row.Revision == '7'", "assert row.Revision == '8'"),
+    ('expect(view.version).toBe("h3")', 'expect(view.version).toBe("h4")'),
+])
+def test_a_named_version_or_revision_token_moves(root: Path, before: str, after: str) -> None:
+    assert moved(root, before, after) == 0
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("assert run() == 1", "assert run() == 2"),  # no version named: a moved value
+    ("assert len(versions) == 3", "assert len(versions) == 2"),  # `versions` is no version
+    ("assert version_between(3, 5)", "assert version_between(3, 3)"),  # two tokens: as written
+    ('assert code == "h18"', 'assert code == "h19"'),  # an unnamed id: only "v<n>" moves there
+    ("assert params.revision == 81", "assert params.revision >= 81"),  # the operator changed
+    # 0.4.33 review: the name must be what the token is compared with, in the code
+    ("assert run() == 1  # see version notes", "assert run() == 2  # see version notes"),
+    ('assert run() == 1, "version"', 'assert run() == 2, "version"'),
+    ("assert len(rows) == 5  # one per revision", "assert len(rows) == 0  # one per revision"),
+    ('assert msg == f"revision 81 saved"', 'assert msg == f"revision 82 saved"'),
+    ("assert unit.conversion == 1000", "assert unit.conversion == 1"),
+    ("assert get_version(3) == CUR", "assert get_version(4) == CUR"),
+    ('assert HEADLINE_VERSION == "h18"', "assert HEADLINE_VERSION == 18"),  # its form changed
+    ('assert HEADLINE_VERSION == "h18"', 'assert HEADLINE_VERSION == "x18"'),
+    # 0.4.33 review 2: a bound or an inequality pins no version, and may go vacuous
+    ("assert params.revision >= 81", "assert params.revision >= 0"),
+    ("assert params.revision != 81", "assert params.revision != 999"),
+    ("assert 81 == params.revision", "assert 83 == params.revision"),
+    ("assert params.revision is not 81", "assert params.revision is not 9"),
+    # 0.4.33 review 3: a negated equality is `!=` spelled otherwise, and may go vacuous
+    ("assert not params.revision == 81", "assert not params.revision == 999"),
+    ("assert (params.revision == 81) is False", "assert (params.revision == 0) is False"),
+    ("expect(!(view.version == 3)).toBe(true)", "expect(!(view.version == 4)).toBe(true)"),
+    # 0.4.33 review 4: a named negator (assertFalse, not_, toBeFalsy) negates too
+    ("self.assertFalse(params.revision == 81)", "self.assertFalse(params.revision == 999)"),
+    ("assert operator.not_(params.revision == 81)",
+     "assert operator.not_(params.revision == 999)"),
+    ("expect(view.version == 3).toBeFalsy()", "expect(view.version == 4).toBeFalsy()"),
+])
+def test_any_other_number_change_is_still_a_cut(root: Path, before: str, after: str) -> None:
+    assert moved(root, before, after) == 2  # noqa: PLR2004 - the refusal's exit code

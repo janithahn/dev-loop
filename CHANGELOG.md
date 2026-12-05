@@ -4,6 +4,15 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.33]
+
+- `dl record ... round`: where a named version or revision (`HEADLINE_VERSION`,
+  `params.revision`) is compared for equality with one token, that token may move: a quoted
+  letter-and-digits literal (`"h18"` to `"h19"`) or a bare integer (`81` to `83`), its form
+  kept. A line with two or more tokens is compared as written; a number anywhere else, a name
+  in a comment or message, a bound (`>= 81`), `!=` and a negated equality are still cuts for
+  these tokens; a lone quoted `"v<n>"` moves as it did in 0.4.30 (DECISIONS D25).
+
 ## [0.4.32]
 
 - The settings pane says when it could not read dl's answer, on each row, instead of showing the

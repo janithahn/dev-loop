@@ -20,6 +20,16 @@ SHA = re.compile(r"[0-9a-f]{7,40}")
 CUT = re.compile(r"assert|expect\(")
 # A quoted version literal ("v10"): an assertion that pins a check's version moves with it.
 PIN = re.compile(r"([\"'])v\d+\1")
+# A version token: a quoted letter-and-digits literal ("h18") or a bare integer (81). D25.
+TOKEN = re.compile(r"\"[a-z]?\d+\"|'[a-z]?\d+'|(?<![\w.])-?\d+(?![\w.])")
+# A named version or revision (`HEADLINE_VERSION`, `params.revision`) compared with a token.
+NAME = r"(?i:\b(?:\w*_)?(?:version|revision))\b"
+# Equality only (`==`, `is`, `toBe`): a bound or `!=` pins no version and could go vacuous.
+PINNED = re.compile(rf"{NAME}\s*(?:==|is)\s*({TOKEN.pattern})"
+                    rf"|{NAME}\)\.toBe\(\s*({TOKEN.pattern})")
+# A line that may negate (`not`, `!`, `False`, `assertFalse`, `toBeFalsy`) may hold `!=` spelled
+# otherwise: nothing moves. Blunt on purpose: a word like `note` refuses too, never weakens.
+NEGATED = re.compile(r"(?i:not|fals)|!")  # fals: false, falsy
 Records = list[dict[str, Any]]
 
 
@@ -150,8 +160,15 @@ def _own(root: Path, origin: str | None, anchor: str, spec: list[str]) -> set[st
 
 
 def _masked(line: str) -> str:
-    """`line` with its one quoted version literal masked; with none or several, as written."""
-    return PIN.sub("\0", line) if len(PIN.findall(line)) == 1 else line  # NUL: no diff text
+    """`line` with its one version token masked (NUL: no diff text holds one): the digits of
+    the token a named version or revision is compared with (D25), else its quoted "v<n>"
+    (D23); with none or several, as written."""
+    pinned = PINNED.search(line)
+    if pinned and pinned.lastindex and len(TOKEN.findall(line)) == 1 \
+            and not NEGATED.search(line):
+        start, end = pinned.span(pinned.lastindex)  # the token alone: its digits, not its form
+        return line[:start] + re.sub(r"\d+", "\0", line[start:end]) + line[end:]
+    return PIN.sub("\0", line) if len(PIN.findall(line)) == 1 else line
 
 
 def _cut(rest: list[tuple[str, str]], added: set[str]) -> list[str]:
