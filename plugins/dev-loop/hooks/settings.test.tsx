@@ -99,13 +99,16 @@ test('the github host row shows gh login presence and no token text', async ($, 
   await ui.unmount()
 })
 
-test('the live section shows the open debt of each change', async ($, on) => {
+// D27: the card summarises; a change with no debt is no longer listed (was: every
+// change's debt line, `beta debt open: 0` included). The full list is `dl status`.
+test('the live section names the open debt of a change that has some', async ($, on) => {
   seed(on, { text: '' }, [], { answer: argv => v02(argv, {}) })
   const ui = await open($)
 
   const tree = JSON.stringify(await ui.drawn())
-  expect(tree).toContain('alpha debt open: 3')
-  expect(tree).toContain('beta debt open: 0')
+  expect(tree).toContain('alpha — verify: not run; debt open: 3')
+  expect(tree).toContain('2 changes · 1 need action')
+  expect(tree).not.toContain('beta —')
   await ui.unmount()
 })
 
@@ -213,5 +216,60 @@ test('an answer that is no JSON says so on each row, never blank', async ($, on)
 
   expect((await ui.find({ key: 'f-size.cap' }))?.props.value)
     .toBe("could not read dl's answer (dl config get --json); press Re-check")
+  await ui.unmount()
+})
+
+
+test('the live card summarises: a count, what needs action, at most eight lines', async ($, on) => {
+  const quiet = Array.from({ length: 20 }, (_, i) => `q${i}: tasks 1/1; verify: green; done`)
+  const loud = Array.from({ length: 10 }, (_, i) =>
+    `l${i}: tasks 1/1; verify: green; no round; debt open: 0; missing: a skills line`)
+  const status = [...quiet, ...loud].join('\n')
+  seed(on, { text: '' }, [], {
+    answer: argv => (argv[1] === 'status' ? { exitCode: 0, stdout: status, stderr: '' } : undefined),
+  })
+  const ui = await open($)
+
+  const tree = JSON.stringify(await ui.drawn())
+  expect(tree).toContain('30 changes · 10 need action')
+  expect(tree).toContain('l0 — missing: a skills line')
+  expect(tree).toContain('… and 2 more (dl status)')
+  expect(tree).not.toContain('q0')
+  expect(tree).not.toContain('l9 —')
+  await ui.unmount()
+})
+
+
+test('an unreadable answer keeps what dl said on stderr', async ($, on) => {
+  seed(on, { text: '' }, [], {
+    answer: argv => (argv.includes('--json')
+      ? { exitCode: 0, stdout: 'x', stderr: 'dev-loop config: a warning' } : undefined),
+  })
+  const ui = await open($)
+
+  expect((await ui.find({ key: 'f-size.cap' }))?.props.value).toBe(
+    "could not read dl's answer (dl config get --json); press Re-check: dev-loop config: a warning")
+  await ui.unmount()
+})
+
+
+test('a verify not run, recorded or free text, and a warning always need action', async ($, on) => {
+  const status = [
+    'a: tasks 1/3; verify: not_run; no round; follow-ups open: 0; debt open: 0',
+    'b: tasks 1/3; verify: failed: guards; no round; follow-ups open: 0; debt open: 0',
+    'c: tasks 1/1; verify: green; no round; follow-ups open: 0; debt open: 0; done',
+    'd:e: tasks 0/0; verify: green; no round; debt open: 0; warning: no records.jsonl',
+  ].join('\n')
+  seed(on, { text: '' }, [], {
+    answer: argv => (argv[1] === 'status' ? { exitCode: 0, stdout: status, stderr: '' } : undefined),
+  })
+  const ui = await open($)
+
+  const tree = JSON.stringify(await ui.drawn())
+  expect(tree).toContain('4 changes · 3 need action')
+  expect(tree).toContain('a — verify: not_run')
+  expect(tree).toContain('b — verify: failed: guards')
+  expect(tree).toContain('d:e — warning: no records.jsonl')
+  expect(tree).not.toContain('c —')
   await ui.unmount()
 })

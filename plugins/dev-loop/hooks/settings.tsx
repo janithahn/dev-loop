@@ -75,7 +75,7 @@ async function loadSetup($: EngineInterface): Promise<SetupRow[]> {
 }
 
 const KEYS = [...ROWS, ...SHOWN, FAST, BRIEFS, PROVIDER]
-export const UNREAD = "could not read dl's answer (dl config get --json); press Re-check"
+const UNREAD = "could not read dl's answer (dl config get --json); press Re-check"
 
 // Every row in one dl start (`config get --json`): a start costs seconds on Windows. A key dl
 // refuses shows its refusal line, as a lone `config get` printed it.
@@ -86,7 +86,7 @@ async function readValues($: EngineInterface): Promise<Record<string, string>> {
   try {
     got = ran.exitCode === 0 ? JSON.parse(ran.stdout) : {}
   } catch {
-    failed = UNREAD  // a blank row would read as unset
+    failed = [UNREAD, failed].filter(Boolean).join(': ')  // never blank: blank reads as unset
   }
   const shown = (key: string) => {
     const one = got[key]

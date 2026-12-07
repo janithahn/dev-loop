@@ -171,11 +171,32 @@ function telemetryCard(c: Ctx) {
   ])
 }
 
-const debts = (live: string): string[] => live.split('\n').flatMap(line => {
-  const found = /^([^:]+):.*; debt open: (\d+)/.exec(line)
+// The parts of a `dl status` line that ask for action; none: the change needs nothing now.
+// A verify that is anything but green (red, not_run, free text) needs action: not run is never
+// shown as nothing to do.
+const ACTION = new RegExp(
+  '; (missing: [^;]*|owed: [^;]*|blocked: [^;]*|debt open: [1-9]\\d*|warning: [^;]*)'
+    + '|verify: (?!green\\b)[^;]*', 'g')
+const SHOWN_MAX = 8
 
-  return found ? [`${found[1]} debt open: ${found[2]}`] : []
-})
+// One line a change that needs action: its name and what it needs (D27: the card
+// summarises, the full list is `dl status`). "not run" passes through as it is.
+export function liveSummary(live: string): { head: string, lines: string[] } {
+  if (live === 'not run') return { head: 'not run', lines: [] }
+  const rows = live.split('\n').filter(line => line.trim())
+  const asks = rows.flatMap(line => {
+    const parts = [...line.matchAll(ACTION)].map(m => (m[1] ?? m[0]).trim())
+
+    const name = /^(.*?): tasks /.exec(line)?.[1] ?? line.split(':')[0]
+
+    return parts.length ? [`${name} — ${parts.join('; ')}`] : []
+  })
+  const left = asks.length - SHOWN_MAX
+  const more = left > 0 ? [`… and ${left} more (dl status)`] : []
+  const head = `${rows.length} change${rows.length === 1 ? '' : 's'} · ${asks.length} need action`
+
+  return { head, lines: [...asks.slice(0, SHOWN_MAX), ...more] }
+}
 
 // The plugin's name and version, and the one-line state on the right.
 function header({ ui: { Box, Text }, v }: Ctx) {
@@ -211,6 +232,8 @@ export function drawPane(ui: UI, v: View, act: Actions) {
   const c: Ctx = { ui, v, act }
   const provider = v.values[PROVIDER] ?? ''
 
+  const live = liveSummary(v.live)
+
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
       {header(c)}
@@ -227,8 +250,8 @@ export function drawPane(ui: UI, v: View, act: Actions) {
       {card(c, 'Verify', VERIFY.map(id => field(c, id)))}
       {telemetryCard(c)}
       {card(c, 'Live status', [
-        ...v.live.split('\n').map(line => <Text mono>{line}</Text>),
-        ...debts(v.live).map(line => <Text color="warning">{line}</Text>),
+        <Text>{live.head}</Text>,
+        ...live.lines.map(line => <Text mono color="warning">{line}</Text>),
       ])}
     </Box>
   )

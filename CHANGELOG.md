@@ -4,6 +4,12 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.35]
+
+- The settings pane's Live status card is a summary: how many changes and how many need action,
+  then at most eight of those with what each needs (DECISIONS D27). The full list is `dl status`.
+- The pane's "could not read dl's answer" line keeps what dl printed on stderr.
+
 ## [0.4.34]
 
 - `review.pin_references` (new, default none), read from the PR's target branch as the

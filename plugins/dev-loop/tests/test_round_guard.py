@@ -975,7 +975,7 @@ def test_a_config_changed_in_an_earlier_round_reads_none_even_where_the_target_n
 
 
 @pytest.mark.parametrize(("open_pr", "said"), [
-    ("9", "pr c2425df1f07d is not the host's open PR for"),
+    ("9", f"pr {PR} is not the host's open PR for"),
     (RuntimeError("token expired"), "the host could not say (RuntimeError: token expired)"),
 ])
 def test_the_note_names_why_the_host_was_not_trusted(
@@ -1000,6 +1000,7 @@ def test_the_note_names_why_the_host_was_not_trusted(
     integration(root, base)
     subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(root)], check=True)
     commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as stop:
         record.main(["x", "round", *round_2(base)])
+    assert stop.value.code == 2  # noqa: PLR2004 - refused
     assert said in capsys.readouterr().err
