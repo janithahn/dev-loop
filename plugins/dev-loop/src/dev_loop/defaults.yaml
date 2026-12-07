@@ -47,6 +47,7 @@ review:
   fast_track: false          # true: one review round that fixes only fast_track_fix's classes
   fallback: never            # never: land needs a real `dl review` run; subagent: a subagent round may stand in
   fast_track_fix: [law, security, crash]  # the finding classes fast track still fixes
+  pin_references: []         # references a version literal may become, up to their bracket; from the PR target's config: D26
   runner: claude             # the CLI the review runs on; another needs runner_command
   model: null                # the review's model; null: the runner's own (claude: roles.reviewer)
   runner_command: null  # e.g. "cli --model {model} --prompt-file {prompt}" (prints the verdict)

@@ -10,26 +10,13 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from ..config import PROJECT, load, project_root
+from .pin_moves import cut, pin_references
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
-CUT = re.compile(r"assert|expect\(")
-# A quoted version literal ("v10"): an assertion that pins a check's version moves with it.
-PIN = re.compile(r"([\"'])v\d+\1")
-# A version token: a quoted letter-and-digits literal ("h18") or a bare integer (81). D25.
-TOKEN = re.compile(r"\"[a-z]?\d+\"|'[a-z]?\d+'|(?<![\w.])-?\d+(?![\w.])")
-# A named version or revision (`HEADLINE_VERSION`, `params.revision`) compared with a token.
-NAME = r"(?i:\b(?:\w*_)?(?:version|revision))\b"
-# Equality only (`==`, `is`, `toBe`): a bound or `!=` pins no version and could go vacuous.
-PINNED = re.compile(rf"{NAME}\s*(?:==|is)\s*({TOKEN.pattern})"
-                    rf"|{NAME}\)\.toBe\(\s*({TOKEN.pattern})")
-# A line that may negate (`not`, `!`, `False`, `assertFalse`, `toBeFalsy`) may hold `!=` spelled
-# otherwise: nothing moves. Blunt on purpose: a word like `note` refuses too, never weakens.
-NEGATED = re.compile(r"(?i:not|fals)|!")  # fals: false, falsy
 Records = list[dict[str, Any]]
 
 
@@ -93,7 +80,7 @@ def _fix_base(root: Path, loaded: Any, anchor: str) -> str:  # noqa: ANN401
     the integration branch already holds the fix (a merged PR, a trunk push), git cannot merge or
     write the tree, or there is no integration ref (git before 2.38 has no merge-tree
     --write-tree: the same fallback)."""
-    ref = f"{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
+    ref = f"refs/remotes/{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
     point = _git(root, "merge-base", ref, "HEAD")
     if point.returncode != 0 or not point.stdout.strip():
         return anchor
@@ -148,7 +135,7 @@ def _origin(root: Path, loaded: Any, first: str | None, anchor: str) -> str | No
     """What the PR started from: its first reviewed head, else its merge-base with integration."""
     if first:
         return first if SHA.fullmatch(first) else None
-    ref = f"{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
+    ref = f"refs/remotes/{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
     base = _git(root, "merge-base", ref, anchor)
     return base.stdout.strip() if base.returncode == 0 else None
 
@@ -157,34 +144,6 @@ def _own(root: Path, origin: str | None, anchor: str, spec: list[str]) -> set[st
     """The lines the fix rounds added before `anchor`; none when `origin` is unknown (strict)."""
     since = _diff(root, spec, origin, anchor) if origin else None
     return {text for sign, text in since or [] if sign == "+"}
-
-
-def _masked(line: str) -> str:
-    """`line` with its one version token masked (NUL: no diff text holds one): the digits of
-    the token a named version or revision is compared with (D25), else its quoted "v<n>"
-    (D23); with none or several, as written."""
-    pinned = PINNED.search(line)
-    if pinned and pinned.lastindex and len(TOKEN.findall(line)) == 1 \
-            and not NEGATED.search(line):
-        start, end = pinned.span(pinned.lastindex)  # the token alone: its digits, not its form
-        return line[:start] + re.sub(r"\d+", "\0", line[start:end]) + line[end:]
-    return PIN.sub("\0", line) if len(PIN.findall(line)) == 1 else line
-
-
-def _cut(rest: list[tuple[str, str]], added: set[str]) -> list[str]:
-    """The assertions `rest` drops and does not add back: as written, or with its one version
-    literal moved (D23), each such move taking an added line of its own."""
-    removed = {t for sign, t in rest if sign == "-"}
-    moved = Counter(_masked(t) for sign, t in rest if sign == "+" and t not in removed)
-    gone = []
-    for sign, text in rest:
-        if sign != "-" or not CUT.search(text) or text in added:
-            continue
-        if moved[_masked(text)]:
-            moved[_masked(text)] -= 1
-            continue
-        gone.append(text)
-    return gone
 
 
 def _fix_tested(
@@ -209,7 +168,7 @@ def _fix_tested(
               "checked", file=sys.stderr)
         return
     added = {text for sign, text in rest if sign == "+"}
-    gone = _cut(rest, added)
+    gone = cut(rest, added, pin_references(root, asked.get("pr")))
     gone = [] if first is None and asked.get("round") == 1 else gone
     origin = _origin(root, loaded, first, anchor) if gone else None
     if gone and (gone := [t for t in gone if t not in _own(root, origin, anchor, spec)]):
@@ -273,15 +232,15 @@ def fast_track(root: Path) -> bool:
 
 @functools.lru_cache(maxsize=8)
 def _ref(root: Path, _stamp: int) -> str:
+    """The integration ref, fully qualified: a local branch named like it never shadows it."""
     loaded = load(root)
-    return f"{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
+    return f"refs/remotes/{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
 
 
 @functools.lru_cache(maxsize=8)
 def _fast_track(root: Path, _stamp: int, _head: str) -> bool:
     loaded = load(root)
-    ref = f"{loaded.get('branches.remote')}/{loaded.get('branches.integration')}"
-    held = _git(root, "show", f"{ref}:./{PROJECT}")
+    held = _git(root, "show", f"{_ref(root, _stamp)}:./{PROJECT}")
     if held.returncode == 0:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / PROJECT).write_text(held.stdout, encoding="utf-8")

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from test_record import LESSON, ROUND, make
 
-from dev_loop.records import record, round_guard
+from dev_loop.records import pin_moves, record, round_guard
 
 PR = "c2425df1f07d"
 PAIRS = [f"{k}={v}" for k, v in ROUND.items() if k != "pr"] + [f"pr={PR}"]
@@ -680,3 +680,326 @@ def test_a_named_version_or_revision_token_moves(root: Path, before: str, after:
 ])
 def test_any_other_number_change_is_still_a_cut(root: Path, before: str, after: str) -> None:
     assert moved(root, before, after) == 2  # noqa: PLR2004 - the refusal's exit code
+
+
+def targeted(root: Path, folder: Path, base: str) -> None:
+    """The local host's record of PR `PR` into `main`: the branch the guard asks the host for."""
+    branch = subprocess.run(["git", "-C", str(root), "branch", "--show-current"], check=True,
+                            capture_output=True, text=True).stdout.strip()
+    record = {"kind": "pr", "id": PR, "branch": branch, "base": "main", "head": base}
+    with (folder / "host.jsonl").open("a", encoding="utf-8") as file:
+        file.write(json.dumps(record) + "\n")
+
+
+def referred(root: Path, before: str, after: str, refs: str = '["VERSIONS[", "pinned("]',
+             *, source: str | None = None, remote: str | None = "origin") -> int:
+    """`moved` on a hosted project naming its pin references (D26): its round 2, the host's PR
+    from `source` (default this branch; "" the host cannot say) into `main`, the remote listed
+    unless None."""
+    text = ("version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n"
+            f'size:\n  production: ["src/**"]\nreview:\n  pin_references: {refs}\n')
+    (root / "dev-loop.yaml").write_text(text, encoding="utf-8")
+    make(root, "x")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {before}\n"})
+    integration(root, base)
+    if remote:
+        subprocess.run(["git", "-C", str(root), "remote", "add", remote, str(root)], check=True)
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {after}\n"})
+    return as_host(root, round_2(base), source)
+
+
+def as_host(root: Path, pairs: list[str], source: str | None = None) -> int:
+    """`dl record x round`, the host naming this branch's PR (or `source`'s; "": none) into main."""
+    branch = subprocess.run(["git", "-C", str(root), "branch", "--show-current"], check=True,
+                            capture_output=True, text=True).stdout.strip()
+    said = None if source == "" else {"sourceRefName": f"refs/heads/{source or branch}",
+                                      "targetRefName": "refs/heads/main"}
+    kept = pin_moves._host_pr  # noqa: SLF001 - the host call, stubbed
+    pin_moves._host_pr = lambda pr, branch: (said, "" if said else "the host could not say")  # noqa: SLF001
+    try:
+        return record.main(["x", "round", *pairs])
+    except SystemExit as stop:
+        return int(stop.code or 0)
+    finally:
+        pin_moves._host_pr = kept  # noqa: SLF001
+
+LITERAL = 'assert result.check_version == "v39"'
+TABLE = 'assert result.check_version == VERSIONS["check-a"]'
+
+
+def test_a_literal_turned_into_a_named_pin_reference_is_kept(root: Path) -> None:
+    """0.4.34 (D26): a project whose rule is "tests read versions from the pin table" moves a
+    literal there; with that table named in review.pin_references the line is kept."""
+    assert referred(root, LITERAL, TABLE) == 0
+
+
+def test_a_pin_reference_is_a_cut_where_the_project_names_none(root: Path) -> None:
+    assert referred(root, LITERAL, TABLE, refs="[]") == 2  # noqa: PLR2004 - refused
+
+
+@pytest.mark.parametrize("after", [
+    'assert result.check_version == VERSIONS["s"] or True',  # vacuous
+    'assert result.check_version != VERSIONS["s"]',  # the operator changed
+    'assert result.outcome == VERSIONS["s"]',  # the rest of the line changed
+    'assert result.check_version == CURRENT',  # no named reference
+    'assert result.check_version == VERSIONS["s"] if ok else True',
+    # 0.4.34 review 1: a reference anywhere but as the whole compared value
+    'assert result.check_version == result.check_version, VERSIONS["s"]',
+    'assert result.check_version == result.check_version  # VERSIONS["s"]',
+    'assert result.check_version == "VERSIONS[s"',
+    'assert result.check_version == (VERSIONS["s"], result.check_version)[1]',
+    'assert result.check_version == VERSIONS["s"] * 0 + result.check_version',
+    'assert result.check_version == VERSIONS["s"]; assert True',
+    'assert result.check_version == pinned(result.check_version)',
+    'assert result.check_version == VERSIONS[ANY_KEY]',
+    'assert result.check_version == VERSIONS["s"] or result.check_version',
+])
+def test_any_other_replacement_is_still_a_cut(root: Path, after: str) -> None:
+    assert referred(root, LITERAL, after) == 2  # noqa: PLR2004 - refused
+
+
+def test_two_literals_into_one_reference_line_is_a_cut(root: Path) -> None:
+    before = f"{LITERAL}\n    {LITERAL.replace('v39', 'v38')}"
+    assert referred(root, before, TABLE) == 2  # noqa: PLR2004 - one line keeps one
+
+
+@pytest.mark.parametrize("order", [0, 1])
+def test_a_moved_pin_and_a_reference_take_an_added_line_each(root: Path, order: int) -> None:
+    """0.4.34 review 1: two removed lines, one masked move and one reference, and a single added
+    line that could stand for either: one is kept, the other cut, whichever comes first."""
+    lines = ['assert x == VERSIONS["v39"]', 'assert x == "v39"']
+    before = f"{lines[order]}\n    {lines[1 - order]}"
+    assert referred(root, before, 'assert x == VERSIONS["v40"]') == 2  # noqa: PLR2004 - one cut
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_fix_cannot_name_its_own_pin_references(root: Path, held: bool) -> None:
+    """0.4.34 review 1: the references come from the integration branch's config only, so a
+    fix adding the setting in its own commit gains nothing from it, whether the integration
+    branch has a config (`held`) or none."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n')
+    first = {"src/a.py": "x = 1\n", "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"}
+    if held:
+        first["dev-loop.yaml"] = (root / "dev-loop.yaml").read_text(encoding="utf-8")
+    base = commit(root, first)
+    integration(root, base)
+    ran(folder, 0, head=base)
+    targeted(root, folder, base)
+    local_text = (root / "dev-loop.yaml").read_text(encoding="utf-8")
+    commit(root, {"dev-loop.yaml": local_text + 'review:\n  pin_references: ["VERSIONS["]\n',
+                  "tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2  # noqa: PLR2004 - refused
+
+
+def test_a_fix_retargeting_its_integration_branch_gains_no_references(root: Path) -> None:
+    """0.4.34 review 2: the integration branch is named in the config the fix controls; a fix
+    that renames it to a branch of its own holding pin_references gains nothing: a fix touching
+    the project config is judged with no references."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n')
+    text = (root / "dev-loop.yaml").read_text(encoding="utf-8")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    ran(folder, 0, head=base)
+    targeted(root, folder, base)
+    own = text + 'branches:\n  integration: pr\nreview:\n  pin_references: ["VERSIONS["]\n'
+    fix = commit(root, {"dev-loop.yaml": own, "tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/pr", fix],
+                   check=True)
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2  # noqa: PLR2004 - refused
+
+
+@pytest.mark.parametrize("after", [
+    'assert result.check_version == VERSIONS["s")',  # the wrong closing bracket
+    'assert result.check_version == a.b.VERSIONS["s"]',  # a chain, not one module prefix
+])
+def test_a_stand_in_closes_its_own_bracket_after_one_prefix(root: Path, after: str) -> None:
+    assert referred(root, LITERAL, after) == 2  # noqa: PLR2004 - refused
+
+
+def test_a_module_prefixed_stand_in_is_kept(root: Path) -> None:
+    assert referred(root, LITERAL, 'assert result.check_version == pins.VERSIONS["s"]') == 0
+
+
+def test_a_retarget_in_an_earlier_fix_round_gains_no_references(root: Path) -> None:
+    """0.4.34 review 3: one fix round renames the integration branch to one of its own holding
+    pin_references, the next round cuts. The config differs from the first reviewed head's, so
+    the round is judged with no references."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n')
+    text = (root / "dev-loop.yaml").read_text(encoding="utf-8")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    ran(folder, 0, head=base)
+    targeted(root, folder, base)
+    own = text + 'branches:\n  integration: pr\nreview:\n  pin_references: ["VERSIONS["]\n'
+    retarget = commit(root, {"dev-loop.yaml": own})
+    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/pr", retarget],
+                   check=True)
+    ran(folder, 0, head=retarget)  # the earlier round, clean
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2  # noqa: PLR2004 - refused
+
+
+def test_a_local_branch_shadowing_the_integration_ref_is_not_read(root: Path) -> None:
+    """0.4.34 review 3: a local branch named `origin/main` resolved before the remote ref."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n')
+    text = (root / "dev-loop.yaml").read_text(encoding="utf-8")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    ran(folder, 0, head=base)
+    targeted(root, folder, base)
+    granting = commit(root, {"dev-loop.yaml": text + 'review:\n  pin_references: ["VERSIONS["]\n'})
+    subprocess.run(["git", "-C", str(root), "branch", "origin/main", granting], check=True)
+    subprocess.run(["git", "-C", str(root), "reset", "-q", "--hard", base], check=True)
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2  # noqa: PLR2004 - refused
+
+
+def test_a_reference_with_no_opening_bracket_is_ignored(root: Path) -> None:
+    after = 'assert result.check_version == VERSIONS"s"'
+    assert referred(root, LITERAL, after, refs='["VERSIONS"]') == 2  # noqa: PLR2004 - refused
+
+
+def test_a_reference_is_read_only_when_the_host_names_the_target(root: Path) -> None:
+    """0.4.34 review 4: on a host with no review-run records the PR's config cannot be trusted to
+    name the integration branch; the host's own target is read, and with none, nothing."""
+    assert referred(root, LITERAL, TABLE, source="") == 2  # noqa: PLR2004 - refused
+
+
+def test_the_local_host_reads_no_references(root: Path) -> None:
+    """0.4.34 review 5: the local host's PR records are in the tree the PR writes."""
+    folder = local(root, 'size:\n  production: ["src/**"]\n'
+                   'review:\n  pin_references: ["VERSIONS["]\n')
+    text = (root / "dev-loop.yaml").read_text(encoding="utf-8")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    ran(folder, 0, head=base)
+    targeted(root, folder, base)
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    with pytest.raises(SystemExit) as stop:
+        record.main(["x", "round", *FIXED])
+    assert stop.value.code == 2  # noqa: PLR2004 - refused
+
+
+def test_a_remote_git_does_not_list_reads_no_references(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.34 review 5: `branches.remote: origin/pwn` named a ref the PR pushed."""
+    assert referred(root, LITERAL, TABLE, remote=None) == 2  # noqa: PLR2004 - refused
+    assert "review.pin_references not read: remote 'origin' is not one git lists" \
+        in capsys.readouterr().err
+
+
+def test_another_branchs_pr_reads_no_references(root: Path) -> None:
+    """0.4.34 review 5: a `pr=` naming another PR, whose target the author pushed."""
+    assert referred(root, LITERAL, TABLE, source="someone-else") == 2  # noqa: PLR2004 - refused
+
+
+def test_a_hosted_retarget_in_an_earlier_round_gains_no_references(root: Path) -> None:
+    """0.4.34 review 4: no review-run records on a hosted project, so no first reviewed head; a
+    config retarget in an earlier round, then a cut. The config is not the target's at the fork."""
+    text = ("version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n"
+            'size:\n  production: ["src/**"]\n')
+    (root / "dev-loop.yaml").write_text(text, encoding="utf-8")
+    make(root, "x")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(root)], check=True)
+    own = text + 'branches:\n  integration: pr\nreview:\n  pin_references: ["VERSIONS["]\n'
+    retarget = commit(root, {"dev-loop.yaml": own})
+    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/pr", retarget],
+                   check=True)
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    assert as_host(root, round_2(retarget)) == 2  # noqa: PLR2004 - refused
+
+
+class Host:
+    """A host adapter stand-in: `open_pr` is its open PR for any branch."""
+
+    def __init__(self, open_pr: str | None) -> None:
+        self.open_pr = open_pr
+
+    def pr_for_branch(self, branch: str) -> str | None:
+        return self.open_pr
+
+    def pr_get(self, pr: str) -> dict[str, str]:
+        return {"sourceRefName": "refs/heads/b", "targetRefName": "refs/heads/main"}
+
+
+@pytest.mark.parametrize("open_pr", [None, "9"])
+def test_a_pr_that_is_not_the_branchs_open_pr_is_not_asked(
+    monkeypatch: pytest.MonkeyPatch, open_pr: str | None
+) -> None:
+    """0.4.34 review 6: `pr=` naming a closed PR, or another fork's from a same-named branch, read
+    that PR's target. Only the host's open PR for this branch is read."""
+    import dev_loop.hosts as hosts  # noqa: PLC0415
+
+    monkeypatch.setattr(hosts, "adapter", lambda: Host(open_pr))
+    found, why = pin_moves._host_pr("7", "b")  # noqa: SLF001
+    assert found is None and "pr 7 is not the host's open PR for b" in why
+    monkeypatch.setattr(hosts, "adapter", lambda: Host("7"))
+    assert pin_moves._host_pr("7", "b")[0] == {"sourceRefName": "refs/heads/b",  # noqa: SLF001
+                                               "targetRefName": "refs/heads/main"}
+
+
+def test_a_config_changed_in_an_earlier_round_reads_none_even_where_the_target_names_them(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.4.34 review 6: the target's config names references and the host names the real target,
+    but an earlier round changed the config (`host.repo`): only the byte check refuses."""
+    text = ("version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n"
+            'size:\n  production: ["src/**"]\nreview:\n  pin_references: ["VERSIONS["]\n')
+    (root / "dev-loop.yaml").write_text(text, encoding="utf-8")
+    make(root, "x")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(root)], check=True)
+    earlier = commit(root, {"dev-loop.yaml": text + "host:\n  repo: elsewhere\n"})
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    assert as_host(root, round_2(earlier)) == 2  # noqa: PLR2004 - refused
+    assert "the config is not the target branch's at the fork" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("open_pr", "said"), [
+    ("9", "pr c2425df1f07d is not the host's open PR for"),
+    (RuntimeError("token expired"), "the host could not say (RuntimeError: token expired)"),
+])
+def test_the_note_names_why_the_host_was_not_trusted(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    open_pr: object, said: str,
+) -> None:
+    """0.4.34 review 7: the host's own reason reaches stderr, not a generic line."""
+    import dev_loop.hosts as hosts  # noqa: PLC0415
+
+    def host() -> Host:
+        if isinstance(open_pr, Exception):
+            raise open_pr
+        return Host(str(open_pr))
+
+    monkeypatch.setattr(hosts, "adapter", host)
+    text = ("version: 1\npaths:\n  changes: work/log\n  archive: work/log/archive\n"
+            'size:\n  production: ["src/**"]\nreview:\n  pin_references: ["VERSIONS["]\n')
+    (root / "dev-loop.yaml").write_text(text, encoding="utf-8")
+    make(root, "x")
+    base = commit(root, {"src/a.py": "x = 1\n", "dev-loop.yaml": text,
+                         "tests/test_a.py": f"def test_a():\n    {LITERAL}\n"})
+    integration(root, base)
+    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(root)], check=True)
+    commit(root, {"tests/test_a.py": f"def test_a():\n    {TABLE}\n"})
+    with pytest.raises(SystemExit):
+        record.main(["x", "round", *round_2(base)])
+    assert said in capsys.readouterr().err

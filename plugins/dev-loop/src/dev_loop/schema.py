@@ -54,6 +54,7 @@ TEXT = {
         "fast_track": "bool",
         "fallback": "fallback",
         "fast_track_fix": "list",
+        "pin_references": "list",
         "runner": "text",
         "model": "text?",
         "runner_command": "text?",

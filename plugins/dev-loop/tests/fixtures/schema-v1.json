@@ -91,6 +91,7 @@
       "fast_track_fix": "list",
       "governance": "list",
       "model": "text?",
+      "pin_references": "list",
       "runner": "text",
       "runner_command": "text?",
       "standards": "text?"

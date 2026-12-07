@@ -4,6 +4,19 @@ Keep-a-Changelog form, with "Config" and "Migration" sections per release.
 
 ## [Unreleased]
 
+## [0.4.34]
+
+- `review.pin_references` (new, default none), read from the PR's target branch as the
+  host names it, never from config the PR could change: a
+  project whose rule is that tests read a check's version from a table names the table's
+  references (`["VERSIONS[", "pinned("]`). A test line whose one quoted version literal became
+  exactly one stand-in (`pins.VERSIONS["id"]`), the rest of the line as written, is kept, not
+  cut, each taking an added line of its own (DECISIONS D26). Anything else is still a cut.
+- `dl record` reads the integration branch as `refs/remotes/<remote>/<branch>`: a local
+  branch named `origin/main` no longer stands in for it.
+- The pin-move rules moved from `round_guard.py` into `records/pin_moves.py` (the file was
+  past 300 lines).
+
 ## [0.4.33]
 
 - `dl record ... round`: where a named version or revision (`HEADLINE_VERSION`,
